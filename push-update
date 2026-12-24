@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Update a badge over Wi-Fi, through the relay at the house where it lives.
+
+  ./push-update relay NAME ADDRESS    set up a relay (ADDRESS: its Tailscale IP or name)
+  ./push-update usb BADGE             build the image for a badge's one USB flash
+  ./push-update BADGE                 build, encrypt and leave an update for BADGE
+  ./push-update status                what every badge is running, and when it last checked in
+  ./push-update places                write each relay's places.json, for its weather page
+  ./push-update cancel BADGE          withdraw an update the badge hasn't fetched yet
+
+Badges are listed in config.yaml. Keys and tokens are in update-keys.json beside it. Both are private
+and not in this repo (./badge-config path shows where).
+Add --fail to `./push-update BADGE` to send a version that always fails, to test going back.
+"""
+import glob, hashlib, hmac, json, os, re, secrets, struct, subprocess, sys, time, urllib.error, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools"))
+import badge_config  # noqa: E402
+
+PRIVATE = badge_config.config_path().parent
+IDF = Path(os.environ.get("IDF_PATH", Path.home() / "esp/esp-idf-v5.5.2"))
+IDF_ENV = Path.home() / ".espressif/python_env/idf5.5_py3.12_env"
+PORT, OLD_PORT = 3139, 8787  # Relays set up before 2026-12-24 answer only on the old one.
+APP, SLOT = "billboard_weather_standalone.bin", 0x300000
+KEYS = PRIVATE / "update-keys.json"
+
+
+def private(path, text):
+    """Writes a file only this user can read."""
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text)
+
+
+def load_keys():
+    if not KEYS.exists() and (ROOT / "update-keys.json").exists():
+        sys.exit(f"update-keys.json is in the repo folder. Move it to {PRIVATE}/ first.")
+    return json.loads(KEYS.read_text()) if KEYS.exists() else {"badges": {}, "relays": {}}
+
+
+def find_badge(name, needs_relay=True):
+    badges = badge_config.load()["badges"]
+    if name not in badges:
+        sys.exit(f"No badge called {name!r} in config.yaml. Known: {', '.join(badges)}")
+    if needs_relay and not badges[name]["relay"]:
+        sys.exit(f"{name} has no relay in config.yaml, so it can't get updates over Wi-Fi.")
+    return badges[name]
+
+
+def badge_key(name, create=False):
+    keys = load_keys()
+    if name not in keys["badges"]:
+        if not create:
+            sys.exit(f"{name} has no update key yet. Run ./push-update usb {name} and flash it over USB first.")
+        keys["badges"][name] = secrets.token_hex(32)
+        private(KEYS, json.dumps(keys, indent=1) + "\n")
+    return bytes.fromhex(keys["badges"][name])
+
+
+def badge_token(key):
+    """What the badge shows the relay. Derived, so the relay never learns the key itself."""
+    return hmac.new(key, b"relay token", hashlib.sha256).hexdigest()
+
+
+def call(relay_name, method, path, body=None):
+    relay = load_keys()["relays"].get(relay_name)
+    if not relay:
+        sys.exit(f"Relay {relay_name!r} isn't set up. Run ./push-update relay {relay_name} ADDRESS")
+    for port in (PORT, OLD_PORT):
+        request = urllib.request.Request(f"http://{relay['address']}:{port}/v1/{path}", data=body, method=method,
+                                         headers={"Authorization": "Bearer " + relay["token"]})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return json.load(reply)
+        except urllib.error.HTTPError as error:
+            sys.exit(f"The {relay_name} relay refused: {error.read().decode(errors='replace')}")
+        except OSError as error:
+            if port == PORT and isinstance(getattr(error, "reason", error), ConnectionRefusedError):
+                continue
+            raise ConnectionError(f"Can't reach the {relay_name} relay at {relay['address']} ({error}). Is Tailscale on?")
+
+
+def build(name, config, fail=False):
+    key = badge_key(name, create=True)
+    folder = ROOT / f"firmware/build-badge-{name}"
+    identity = folder / "identity"
+    identity.mkdir(parents=True, exist_ok=True)
+    text = (f'#pragma once\n#define BADGE_ID "{name}"\n#define BADGE_KEY {{{", ".join(map(str, key))}}}\n'
+            f'#define BADGE_TOKEN "{badge_token(key)}"\n#define RELAY_ADDRESS "{config["relay_address"]}"\n')
+    header = identity / "badge_identity.h"
+    if not header.exists() or header.read_text() != text:
+        private(header, text)
+    version = time.strftime("%Y.%m.%d-%H%M%S") + ("-fail" if fail else "")
+    tools = [IDF_ENV / "bin", *map(Path, glob.glob(str(Path.home() / ".espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin")))]
+    env = {**os.environ, "IDF_PATH": str(IDF), "IDF_PYTHON_ENV_PATH": str(IDF_ENV),
+           "PATH": ":".join(map(str, tools)) + ":" + os.environ["PATH"]}
+    roms = glob.glob(str(Path.home() / ".espressif/tools/esp-rom-elfs/*/"))
+    if roms:
+        env["ESP_ROM_ELF_DIR"] = roms[0]
+    print(f"Building {version} for {name}...", flush=True)
+    result = subprocess.run([str(IDF_ENV / "bin/python"), str(IDF / "tools/idf.py"), "-B", str(folder),
+                             f"-DBADGE={name}",
+                             f"-DBADGE_IDENTITY_DIR={identity}", f"-DPROJECT_VER={version}",
+                             f"-DFAIL_TRIAL={int(fail)}", "build"],
+                            cwd=ROOT / "firmware", env=env, capture_output=True, text=True)
+    if result.returncode:
+        sys.exit(result.stdout[-4000:] + result.stderr[-2000:] + "\nBuild failed; nothing was sent.")
+    app = (folder / APP).read_bytes()
+    built = app[48:80].rstrip(b"\0").decode()  # The version field of the app's own description.
+    if built != version or len(app) > SLOT:
+        sys.exit(f"Build check failed (version {built}, {len(app)} bytes); nothing was sent.")
+    return folder, version, app, key, env
+
+
+def pack(name, version, app, key):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    iv = secrets.token_bytes(12)
+    header = struct.pack("<4s16s32sI12s", b"BWU1", name.encode(), version.encode(), len(app), iv)
+    return header + AESGCM(key).encrypt(iv, app, header)
+
+
+def set_up_relay(name, address):
+    if not re.fullmatch(r"[a-z0-9-]+", name) or not re.fullmatch(r"[A-Za-z0-9.-]+", address):
+        sys.exit("Give a short lowercase name and a plain IP address or host name (no http:// or port).")
+    keys = load_keys()
+    token = keys["relays"].get(name, {}).get("token") or secrets.token_urlsafe(32)
+    keys["relays"][name] = {"address": address, "token": token}
+    private(KEYS, json.dumps(keys, indent=1) + "\n")
+    env = PRIVATE / f"relays/{name}/.env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    kept = [line for line in env.read_text().splitlines() if not line.startswith("RELAY_TOKEN=")] if env.exists() else []
+    private(env, "\n".join([f"RELAY_TOKEN={token}", *kept]) + "\n")
+    write_places(name)
+    print(f"Saved. Next: copy relay/ to the {name} server, then everything in {env.parent}/ into it "
+          "(.env is a hidden file), and run there: docker compose up -d --build")
+
+
+def write_places(name):
+    path = PRIVATE / f"relays/{name}/config/places.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(badge_config.web_places(badge_config.load(), name))
+    path.chmod(0o644)  # The container runs as another user. No passwords in it.
+    path.parent.chmod(0o755)
+    print(f"Wrote {path}")
+
+
+def usb(name):
+    folder, version, *_, env = build(name, find_badge(name, needs_relay=False))
+    image = folder / f"{name}-usb-full.bin"
+    parts = ["0x0", "bootloader/bootloader.bin", "0x8000", "partition_table/partition-table.bin",
+             "0xe000", "ota_data_initial.bin", "0x10000", APP]
+    subprocess.run([str(IDF_ENV / "bin/python"), "-m", "esptool", "--chip", "esp32s3", "merge_bin", "-o", str(image),
+                    "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "8MB", *parts],
+                   cwd=folder, env=env, check=True, capture_output=True)
+    print(f"{version} is ready to flash at 0x0: {image}")
+    relay = find_badge(name, needs_relay=False)["relay"]
+    if not relay:
+        return print(f"{name} has no relay in config.yaml, so later updates need USB too.")
+    if relay in load_keys()["relays"]:
+        try:
+            call(relay, "PUT", f"admin/{name}/token", badge_token(badge_key(name)).encode())
+            return print(f"The {relay} relay knows {name}; it will show in ./push-update status after RESET.")
+        except ConnectionError as error:
+            print(error)
+    print(f"The {relay} relay doesn't know {name} yet. Once it's running, ./push-update {name} introduces them.")
+
+
+def check_port(relay_name):
+    """New firmware must reach its relay on PORT, or its trial fails and it goes back."""
+    address = load_keys()["relays"].get(relay_name, {}).get("address")
+    try:
+        urllib.request.urlopen(f"http://{address}:{PORT}/v1/status", timeout=10).close()
+    except OSError as error:
+        sys.exit(f"The {relay_name} relay doesn't answer on port {PORT} ({error}). Update the relay first; nothing was sent.")
+
+
+def push(name, fail):
+    config = find_badge(name)
+    key = badge_key(name)
+    check_port(config["relay"])
+    call(config["relay"], "PUT", f"admin/{name}/token", badge_token(key).encode())  # Also: is the relay up?
+    _, version, app, key, _ = build(name, config, fail)
+    call(config["relay"], "PUT", f"admin/{name}/firmware", pack(name, version, app, key))
+    print(f"{version} is waiting at the {config['relay']} relay. {name} gets it at its next wake: "
+          "just after midnight, or when someone presses RESET or B.")
+
+
+def status():
+    for relay in load_keys()["relays"]:
+        try:
+            badges = call(relay, "GET", "status")["badges"]
+        except ConnectionError as error:
+            print(error)
+            continue
+        print(f"{relay} relay:" + ("" if badges else " no badges yet"))
+        for b in badges.values():
+            volts = f"{b['battery_volts']} V" if b["battery_volts"] else "battery unknown"
+            print(f"  {b['badge']}: {b['state']}; running {b['running']}, waiting {b['waiting']}, {volts}, "
+                  f"Wi-Fi {b['wifi_dbm']} dBm, last seen {b['last_seen']}")
+
+
+def main(arguments):
+    fail = "--fail" in arguments
+    arguments = [a for a in arguments if a != "--fail"]
+    match arguments:
+        case ["relay", name, address]: set_up_relay(name, address)
+        case ["usb", name]: usb(name)
+        case ["status"]: status()
+        case ["places"]:
+            for name in load_keys()["relays"]: write_places(name)
+        case ["cancel", name]:
+            print(call(find_badge(name)["relay"], "DELETE", f"admin/{name}/firmware")["state"])
+        case [name] if not name.startswith("-"): push(name, fail)
+        case _: sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    # Needs ESP-IDF's Python, which has the cryptography package.
+    if Path(sys.prefix).resolve() != IDF_ENV.resolve():
+        os.execv(IDF_ENV / "bin/python", [str(IDF_ENV / "bin/python"), __file__, *sys.argv[1:]])
+    try:
+        main(sys.argv[1:])
+    except badge_config.ConfigError as error:
+        sys.exit(f"Config problem: {error}")
+    except ConnectionError as error:
+        sys.exit(str(error))

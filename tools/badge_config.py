@@ -1,0 +1,343 @@
+"""Reads config.yaml and writes what the firmware, the previews and the weather page need from it.
+
+config.yaml is private (Wi-Fi passwords, homes), so it lives outside this repo, in the folder
+badge-private/ next to it. Set BADGE_CONFIG to use another file. config.example.yaml shows
+every setting. Used by ./badge-config, ./push-update, ./screen and the firmware build.
+"""
+import json, os, re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IDF_PYTHON = Path.home() / ".espressif/python_env/idf5.5_py3.12_env/bin/python"
+sys.path.insert(0, str(ROOT / "relay"))
+sys.dont_write_bytecode = True
+import sources  # noqa: E402  relay/sources: one module per road or train source
+
+REGIONS, MAX_SCREENS, BULLET = 3, 4, "\x80"  # 0x80 is the bullet in the badge's fonts.
+NAME = re.compile(r"[a-z0-9-]{1,31}")
+
+
+class ConfigError(Exception):
+    pass
+
+
+def private_folder():
+    """badge-private/ next to the repo. From a Git worktree, next to the main checkout."""
+    beside = [ROOT.parent]
+    try:
+        common = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        beside.append(Path(common).parent.parent)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return next((b / "badge-private" for b in beside if (b / "badge-private").is_dir()), beside[-1] / "badge-private")
+
+
+def config_path():
+    chosen = os.environ.get("BADGE_CONFIG")
+    return Path(chosen).expanduser().resolve() if chosen else private_folder() / "config.yaml"
+
+
+def load():
+    path = config_path()
+    if not path.is_file():
+        raise ConfigError(f"No config file at {path}\n"
+                          f"Copy {ROOT / 'config.example.yaml'} there and fill it in, or set BADGE_CONFIG to your file.")
+    try:
+        import yaml
+    except ImportError:
+        raise ConfigError("Python's yaml package is missing. ESP-IDF's Python has it; or: pip install pyyaml")
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as error:
+        # Only the position: the message itself could quote a line with a password.
+        mark = getattr(error, "problem_mark", None)
+        raise ConfigError(f"{path} isn't valid YAML" + (f", near line {mark.line + 1}" if mark else ""))
+    try:
+        return check(data)
+    except ConfigError as error:
+        raise ConfigError(f"{path}: {error}")
+
+
+# Checking ---------------------------------------------------------------------------------------
+
+def need(condition, where, problem):
+    if not condition:
+        raise ConfigError(f"{where}: {problem}")
+
+
+def fields(item, where, required, optional=()):
+    need(isinstance(item, dict), where, "should be a group of settings")
+    for key in item:
+        need(key in required or key in optional, where,
+             f"unknown setting {key!r}; the choices are {', '.join([*required, *optional])}")
+    for key in required:
+        need(item.get(key) is not None, where, f"{key} is missing")
+
+
+def number(value, where, low, high):
+    need(isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high, where,
+         f"should be a number from {low} to {high}")
+    return value
+
+
+def words(value, where, ft=None):
+    """A line of text, given as one string or a list of parts. "{ft}" becomes the elevation."""
+    parts = [str(p) for p in (value if isinstance(value, list) else [value])]
+    if ft is not None:
+        parts = [p.replace("{ft}", f"{ft:,} ft") for p in parts]
+    need(parts and all(re.fullmatch(r"[ -~]+", p) for p in parts), where, "should be plain text (no accents or symbols)")
+    return parts
+
+
+def names(value, where, known, what):
+    need(isinstance(value, list) and value, where, f"should be a list of {what}")
+    for name in value:
+        need(name in known, where, f"no {what} called {name!r}; the choices are {', '.join(known)}")
+    need(len(set(value)) == len(value), where, "lists something twice")
+    return value
+
+
+def point(item, where):
+    at = item["at"]
+    need(isinstance(at, list) and len(at) == 2, where, "at should be [latitude, longitude]")
+    number(at[0], f"{where}, latitude", -90, 90)
+    number(at[1], f"{where}, longitude", -180, 180)
+    number(item["elevation_m"], f"{where}, elevation_m", -500, 9000)
+    return {"lat": str(at[0]), "lon": str(at[1]),
+            "elevation": str(item["elevation_m"]), "ft": round(item["elevation_m"] * 3.28084)}
+
+
+def check_status(item, where):
+    need(isinstance(item, dict) and item.get("kind"), where, "kind is missing")
+    try:
+        source = sources.load(item["kind"])
+    except ValueError as error:
+        raise ConfigError(f"{where}: {error}")
+    optional = [k for k, rule in source.OPTIONS.items() if "optional" in rule]
+    fields(item, where, ["kind", "label", *(k for k in source.OPTIONS if k not in optional)], [*optional, "phone"])
+    options = {}
+    for key, rule in source.OPTIONS.items():
+        value = item.get(key)
+        if value is None:
+            continue
+        need(isinstance(value, list) == rule.startswith("list"), where, f"{key} should be {'a list' if rule.startswith('list') else 'one value'}")
+        clean = words(value, f"{where}, {key}")
+        need(not any("," in c for c in clean), where, f"{key} can't contain commas")
+        options[key] = clean if rule.startswith("list") else clean[0]
+    if hasattr(source, "check"):
+        try:
+            source.check(options)
+        except ValueError as error:
+            raise ConfigError(f"{where}: {error}")
+    return {"kind": item["kind"], "label": words(item["label"], f"{where}, label"), "options": options,
+            "phone": words(item.get("phone", source.PHONE), f"{where}, phone")[0]}
+
+
+def check_place(name, item):
+    where = f"places, {name}"
+    need(NAME.fullmatch(str(name)), where, "names are up to 31 lowercase letters, digits and dashes")
+    fields(item, where, ["name", "detail", "home", "nearby", "heat_f", "status"],
+           ["aliases", "web_detail", "gust_mph", "nws_alerts"])
+    fields(item["home"], f"{where}, home", ["at", "elevation_m"])
+    need(isinstance(item["nearby"], list) and len(item["nearby"]) == REGIONS, where, f"nearby needs exactly {REGIONS} places")
+    home, nearby = point(item["home"], f"{where}, home"), []
+    for number_, region in enumerate(item["nearby"], 1):
+        spot = f"{where}, nearby {number_}"
+        fields(region, spot, ["name", "detail", "at", "elevation_m"])
+        p = point(region, spot)
+        nearby.append({**p, "name": words(region["name"], spot)[0], "detail": words(region["detail"], spot, p["ft"])})
+    need(isinstance(item.get("nws_alerts", False), bool), where, "nws_alerts should be true or false")
+    return {"name": words(item["name"], where)[0], "detail": words(item["detail"], where, home["ft"]),
+            "web_detail": words(item.get("web_detail", item["detail"]), where, home["ft"]),
+            "aliases": [str(a) for a in item.get("aliases", [])], "home": home, "nearby": nearby,
+            "heat": number(item["heat_f"], f"{where}, heat_f", -100, 200),
+            "gust": number(item.get("gust_mph", 0), f"{where}, gust_mph", 0, 300),
+            "nws_alerts": item.get("nws_alerts", False), "status": check_status(item["status"], f"{where}, status")}
+
+
+def check(data):
+    fields(data, "The file", ["wifi", "places", "badges"], ["relays", "ntp_server"])
+    wifi, places, badges, relays = {}, {}, {}, {}
+    for name, item in data["wifi"].items():
+        where = f"wifi, {name}"
+        fields(item, where, ["ssid", "password"])
+        for key, low, high in (("ssid", 1, 32), ("password", 8, 63)):
+            value = item[key]
+            need(isinstance(value, str), where, f"{key} needs quotes around it")
+            size = len(value.encode())
+            need(low <= size <= high or (key == "password" and size == 0), where, f"{key} should be {low} to {high} characters")
+        wifi[name] = {"ssid": item["ssid"], "password": item["password"]}
+    for name, item in data["places"].items():
+        places[name] = check_place(name, item)
+    called = [n for name, p in places.items() for n in [name, *p["aliases"]]]
+    for name in called:
+        need(called.count(name) == 1, f"places, {name}", "that name or alias is used twice")
+    for name, item in data["badges"].items():
+        where = f"badges, {name}"
+        need(re.fullmatch(r"[a-z0-9-]{1,15}", str(name)), where, "names are up to 15 lowercase letters, digits and dashes")
+        fields(item, where, ["screens", "wifi"], ["start", "relay", "relay_address", "test_sleep_seconds"])
+        screens = names(item["screens"], f"{where}, screens", places, "place")
+        need(len(screens) <= MAX_SCREENS, where, f"a badge can have up to {MAX_SCREENS} screens")
+        start = item.get("start", screens[0])
+        need(start in screens, where, f"start is {start!r}, which isn't one of its screens")
+        address = str(item.get("relay_address", ""))
+        need(re.fullmatch(r"[0-9.]*(:\d+)?", address) and len(address) < 32, where, "relay_address should look like 192.0.2.1:3139")
+        badges[name] = {"screens": screens, "start": start, "wifi": names(item["wifi"], f"{where}, wifi", wifi, "network"),
+                        "relay": item.get("relay"), "relay_address": address,
+                        "test_sleep_seconds": number(item.get("test_sleep_seconds", 0), where, 0, 86400)}
+    for name, item in (data.get("relays") or {}).items():
+        fields(item, f"relays, {name}", ["places"])
+        relays[name] = {"places": names(item["places"], f"relays, {name}, places", places, "place")}
+    return {"wifi": wifi, "places": places, "badges": badges, "relays": relays,
+            "ntp_server": str(data.get("ntp_server", "pool.ntp.org"))}
+
+
+# Writing C ----------------------------------------------------------------------------------------
+
+def c(text):
+    """A C string. Everything unusual becomes an octal escape, so any password is safe."""
+    data = text.replace(BULLET, "\0").encode().replace(b"\0", b"\x80")
+    return '"' + "".join(chr(b) if 32 <= b < 127 and chr(b) not in '"\\?' else f"\\{b:03o}" for b in data) + '"'
+
+
+def symbol(name):
+    return "place_" + name.replace("-", "_")
+
+
+def c_place(name, p):
+    points, status = [p["home"], *p["nearby"]], p["status"]
+    source = sources.load(status["kind"])
+    bullet = f"  {BULLET}  "
+    credit = "Weather: Open-Meteo (CC BY 4.0)" + (" + NWS alerts" if p["nws_alerts"] else "")
+    column = lambda key: c(",".join(q[key] for q in points))
+    alerts = [c(f"{q['lat']},{q['lon']}") if p["nws_alerts"] else "NULL" for q in points]
+    options = "".join(f"    {{{c(k)}, {c(','.join(v) if isinstance(v, list) else v)}}},\n" for k, v in status["options"].items())
+    return f"""
+extern const source_t source_{status['kind']};
+static const option_t {symbol(name)}_options[] = {{
+{options}    {{0}},
+}};
+const location_t {symbol(name)} = {{
+    .id = {c(name)},
+    .name = {c(p['name'].upper())},
+    .detail = {c(bullet.join(p['detail']))},
+    .latitudes = {column('lat')},
+    .longitudes = {column('lon')},
+    .elevations = {column('elevation')},
+    .region_names = {{{', '.join(c(q['name']) for q in p['nearby'])}}},
+    .region_details = {{{', '.join(c(bullet.join(q['detail'])) for q in p['nearby'])}}},
+    .alert_points = {{{', '.join(alerts)}}},
+    .heat_f = {p['heat']},
+    .gust_mph = {p['gust']},
+    .source = &source_{status['kind']},
+    .options = {symbol(name)}_options,
+    .status_url = {c(source.url(status['options']))},
+    .status_label = {c(bullet.join(status['label']).upper())},
+    .status_phone = {c(status['phone'])},
+    .credits = {c(f"   {BULLET}   ".join([credit, source.CREDIT, "Moon: calculated on the badge"]))},
+}};
+"""
+
+
+def write(path, text):
+    """Only when it changed, so builds don't redo work. Readable by this user only."""
+    if path.exists() and path.read_text() == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text)
+
+
+NOTE = "// Written by badge-config from config.yaml. Private: don't commit it. Edits here are lost.\n"
+
+
+def places_c(config, chosen):
+    return NOTE + '#include "location.h"\n' + "".join(c_place(n, config["places"][n]) for n in chosen)
+
+
+def write_badge(config, name, folder):
+    if name not in config["badges"]:
+        raise ConfigError(f"No badge called {name!r}. The choices are {', '.join(config['badges'])}")
+    badge = config["badges"][name]
+    networks = ", ".join(f"{{{c(config['wifi'][n]['ssid'])}, {c(config['wifi'][n]['password'])}}}" for n in badge["wifi"])
+    write(folder / "places.c", places_c(config, badge["screens"]))
+    write(folder / "badge_config.h", NOTE + "#pragma once\n#include \"location.h\"\n"
+          + "extern const location_t " + ", ".join(map(symbol, badge["screens"])) + ";\n"
+          f"#define BADGE_PLACES {{{', '.join('&' + symbol(s) for s in badge['screens'])}}}\n"
+          f"#define DEFAULT_SCREEN {badge['screens'].index(badge['start']) + 1}\n"
+          f"#define WIFI_NETWORKS {{{networks}}}\n#define NTP_SERVER {c(config['ntp_server'])}\n"
+          f"#define TEST_SLEEP_SECONDS {badge['test_sleep_seconds']}\n")
+
+
+def write_preview(config, folder):
+    write(folder / "places.c", places_c(config, config["places"]))
+    write(folder / "places.h", NOTE + "#pragma once\n#include \"location.h\"\n"
+          + "extern const location_t " + ", ".join(map(symbol, config["places"])) + ";\n"
+          "static const struct { const char *name; const location_t *location; } place_names[] = {\n"
+          + "".join(f"    {{{c(n)}, &{symbol(name)}}},\n" for name, p in config["places"].items() for n in [name, *p["aliases"]])
+          + "};\n")
+
+
+def web_places(config, relay=None):
+    """What the weather page needs: no Wi-Fi, passwords or badges."""
+    chosen = config["relays"][relay]["places"] if relay in config["relays"] else list(config["places"])
+    result = []
+    for name in chosen:
+        p = config["places"][name]
+        points, column = [p["home"], *p["nearby"]], lambda key: ",".join(q[key] for q in points)
+        result.append({"name": p["name"], "detail": ", ".join(p["web_detail"]), "heat": p["heat"], "gust": p["gust"],
+                       "latitude": column("lat"), "longitude": column("lon"), "elevation": column("elevation"),
+                       "regions": [q["name"] for q in p["nearby"]],
+                       "alert_points": [f"{q['lat']},{q['lon']}" for q in points] if p["nws_alerts"] else [],
+                       "status": {**p["status"], "label": ", ".join(p["status"]["label"])}})
+    return json.dumps(result, indent=1) + "\n"
+
+
+def summary(config, badge):
+    b = config["badges"][badge]
+    lines = [f"{badge}: Wi-Fi {', '.join(b['wifi'])}; relay {b['relay'] or 'none'}"]
+    for i, name in enumerate(b["screens"], 1):
+        p, s = config["places"][name], config["places"][name]["status"]
+        options = "; ".join(f"{k} {', '.join(v) if isinstance(v, list) else v}" for k, v in s["options"].items() if k != "landmarks")
+        lines.append(f"  {i}{' (start)' if name == b['start'] else ''} {name}: {s['kind']}, {options}"
+                     + (" + NWS alerts" if p["nws_alerts"] else ""))
+    return "\n".join(lines)
+
+
+USAGE = """Checks config.yaml and writes files from it. The builds run this for you.
+
+  ./badge-config check              check the file and show what every badge will have
+  ./badge-config path               where the file is
+  ./badge-config places [RELAY]     print the weather page's places.json (no passwords)
+  ./badge-config firmware BADGE DIR write a badge's C files (used by the firmware build)
+  ./badge-config preview DIR        write the C files for ./screen
+"""
+
+
+def main(arguments):
+    match arguments:
+        case ["path"]: print(config_path())
+        case ["check"]:
+            config = load()
+            print(f"{config_path()} is fine.\n")
+            print("\n".join(summary(config, b) for b in config["badges"]))
+        case ["places", *relay] if len(relay) < 2:
+            config = load()
+            if relay and relay[0] not in config["relays"]:
+                raise ConfigError(f"No relay called {relay[0]!r} under relays")
+            print(web_places(config, *relay), end="")
+        case ["firmware", badge, folder]:
+            config = load()
+            write_badge(config, badge, Path(folder))
+            print(summary(config, badge))
+        case ["preview", folder]: write_preview(load(), Path(folder))
+        case _: sys.exit(USAGE)
+
+
+def run(arguments):
+    try:
+        main(arguments)
+    except ConfigError as error:
+        sys.exit(f"Config problem: {error}")

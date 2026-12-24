@@ -1,0 +1,17 @@
+[
+ {
+  "informedEntities": [
+   {
+    "routeId": "804",
+    "stopId": "80138B"
+   }
+  ],
+  "effect": "DELAY",
+  "headerText": "Delays",
+  "descriptionText": "Up to 10 minutes.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ }
+]

@@ -1,0 +1,108 @@
+[
+ {
+  "name": "nothing for this line now",
+  "file": "none.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80139",
+    "80138"
+   ]
+  },
+  "level": "clear",
+  "headline": "no disruptions reported"
+ },
+ {
+  "name": "no trains at one of several stations",
+  "file": "stopped-here.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80139",
+    "80138"
+   ]
+  },
+  "level": "severe",
+  "headline": "no service at a local station",
+  "shows": [
+   "No trains at Downtown Santa Monica."
+  ],
+  "hides": [
+   "Buses replace"
+  ]
+ },
+ {
+  "name": "no trains elsewhere on the line",
+  "file": "stopped-elsewhere.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80139",
+    "80138"
+   ]
+  },
+  "level": "severe",
+  "headline": "no service on part of the line",
+  "shows": [
+   "No trains at Expo."
+  ]
+ },
+ {
+  "name": "two disruptions on the line",
+  "file": "delays.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80139",
+    "80138"
+   ]
+  },
+  "level": "alert",
+  "headline": "2 service disruptions on the line"
+ },
+ {
+  "name": "a change at the only station",
+  "file": "here.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80138"
+   ]
+  },
+  "level": "alert",
+  "headline": "service change at your station"
+ },
+ {
+  "name": "an elevator at the station is only a note",
+  "file": "elevator-here.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80138"
+   ]
+  },
+  "level": "minor",
+  "headline": "no major disruptions"
+ },
+ {
+  "name": "without stops, the whole line",
+  "file": "here.json",
+  "options": {
+   "line": "804"
+  },
+  "level": "alert",
+  "headline": "1 service disruption on the line"
+ },
+ {
+  "name": "an error instead of alerts",
+  "file": "error.json",
+  "options": {
+   "line": "804",
+   "stops": [
+    "80139",
+    "80138"
+   ]
+  },
+  "level": "unknown"
+ }
+]

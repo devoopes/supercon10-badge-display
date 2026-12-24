@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Reads a badge's battery history over USB and estimates how long a charge lasts.
+
+  ./battery              Plug the badge in, run this, then press RESET on the badge
+  ./battery FILE         Read a saved serial log instead
+  ./battery -s FILE      Also save what was read
+
+The badge logs its voltage on every wake. Percentages come from a typical LiPo curve, so
+treat them as rough: a run of a week or more gives a much better estimate than a day.
+Flashing the full image erases the history; flashing only the app keeps it (see README).
+"""
+import glob, os, select, sys, time
+
+# Same curve as firmware/main/render.c.
+CURVE = [(3300, 0), (3500, 5), (3650, 10), (3730, 20), (3770, 30), (3790, 40), (3820, 50), (3870, 60),
+         (3920, 70), (3980, 80), (4080, 90), (4200, 100)]
+USB_MV = 4350
+CAUSES = {"T": "timer", "B": "button", "R": "reset"}
+
+
+def percent(mv):
+    if mv <= CURVE[0][0]: return 0.0
+    for (a, pa), (b, pb) in zip(CURVE, CURVE[1:]):
+        if mv < b: return pa + (mv - a) * (pb - pa) / (b - a)
+    return 100.0
+
+
+def from_badge(timeout=180):
+    print("Waiting for the badge. Press RESET on it now (Ctrl-C to stop).", file=sys.stderr)
+    end, text, fd = time.time() + timeout, "", None
+    while time.time() < end:
+        try:
+            if fd is None:
+                ports = glob.glob("/dev/cu.usbmodem*")
+                if not ports: time.sleep(0.2); continue
+                fd = os.open(ports[0], os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+            if select.select([fd], [], [], 0.5)[0]:
+                data = os.read(fd, 4096)
+                if not data: raise OSError("port closed")
+                text += data.decode("utf8", "replace")
+                if any(l.startswith("BATTLOG END") for l in text.split("\n")[:-1]): return text
+        except OSError:
+            if fd is not None: os.close(fd)
+            fd = None; time.sleep(0.3)
+    sys.exit("No battery history arrived. Is the badge on USB, with this firmware, and did RESET get pressed?")
+
+
+def parse(text):
+    entries = []
+    for line in text.splitlines():
+        part = line.split()
+        if len(part) == 4 and part[0] == "BATTLOG" and part[1].isdigit() and part[2].isdigit():
+            entries.append((int(part[1]), int(part[2]), part[3]))
+    return entries
+
+
+def report(entries):
+    if not entries: print("The history is empty."); return
+    for when, mv, cause in entries:
+        level = "USB" if mv > USB_MV else f"~{percent(mv):.0f}%"
+        print(f"{time.strftime('%a %b %d %H:%M', time.localtime(when))}  {mv / 1000:.2f} V  {level:>5}  {CAUSES.get(cause, cause)}")
+    # Unplugged stretches: entries between USB ones.
+    runs, run = [], []
+    for e in entries:
+        if e[1] > USB_MV: runs.append(run); run = []
+        else: run.append(e)
+    runs.append(run)
+    print()
+    shown = False
+    for run in runs:
+        if len(run) < 2: continue
+        days = (run[-1][0] - run[0][0]) / 86400
+        used = percent(run[0][1]) - percent(run[-1][1])
+        if days < 1: continue
+        shown = True
+        line = f"On battery {days:.1f} days from {time.strftime('%b %d', time.localtime(run[0][0]))}: used about {used:.0f}%"
+        if days >= 3 and used >= 5:
+            line += f", {used / days:.1f}% a day. A full charge should last about {100 / (used / days):.0f} days."
+        else:
+            line += ". Too soon to estimate (needs 3 days and a 5% drop)."
+        print(line)
+    if not shown: print("No stretch of a day or more on battery yet.")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if "-h" in args or "--help" in args: sys.exit(__doc__)
+    save = None
+    if "-s" in args:
+        i = args.index("-s")
+        if i + 1 >= len(args): sys.exit(__doc__)
+        save = args[i + 1]; del args[i:i + 2]
+    text = open(args[0], errors="replace").read() if args else from_badge()
+    if save: open(save, "w").write(text)
+    report(parse(text))

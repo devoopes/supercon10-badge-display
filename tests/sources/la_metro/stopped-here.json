@@ -1,0 +1,31 @@
+[
+ {
+  "informedEntities": [
+   {
+    "routeId": "804",
+    "stopId": "80139A"
+   }
+  ],
+  "effect": "NO_SERVICE",
+  "headerText": "E Line",
+  "descriptionText": "No trains at Downtown Santa Monica. Buses replace trains.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ },
+ {
+  "informedEntities": [
+   {
+    "routeId": "804"
+   }
+  ],
+  "effect": "DELAY",
+  "headerText": "Delays",
+  "descriptionText": "Up to 10 minutes.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ }
+]

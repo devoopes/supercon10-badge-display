@@ -1,0 +1,26 @@
+.DS_Store
+firmware/build/
+firmware/build-*/
+firmware/managed_components/
+firmware/sdkconfig.old
+firmware/host/preview
+firmware/host/source_test*/
+firmware/host/source_test
+firmware/host/places/
+*.ppm
+# Debug symbols are 10 MB per build; keep them locally next to the binaries.
+*.elf
+# Images have your Wi-Fi password inside.
+*.bin
+# ./screen output
+/screens/
+# Private files belong in badge-private/, outside this repo (see README). These lines are a second guard.
+config.yaml
+badge-private/
+places.json
+wifi_config.h
+# Update keys and relay tokens. Back up update-keys.json: without it, badges need a USB flash.
+update-keys.json
+relay/*.env
+relay/.env
+__pycache__/

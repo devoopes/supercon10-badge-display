@@ -1,0 +1,83 @@
+# Example settings. Copy this file to badge-private/config.yaml, in a folder NEXT TO this repo:
+#
+#   mkdir -p ../badge-private && cp config.example.yaml ../badge-private/config.yaml
+#
+# Your copy will hold Wi-Fi passwords and where you live, so keep it off GitHub and back it up.
+# Then run ./badge-config check, which explains anything that's wrong.
+
+ntp_server: pool.ntp.org
+
+# Networks your badges can join. 2.4 GHz only: the badge can't see 5 GHz networks. Always use quotes.
+# To change a password, list the network twice, with the old and new passwords, and update the
+# badges BEFORE you change it on the router.
+wifi:
+  house: {ssid: "Example House", password: "change-me"}
+  cabin: {ssid: "Example Cabin", password: "change-me-too"}
+
+# One entry per screen.
+places:
+  tahoe:                              # Short name: lowercase letters, digits and dashes
+    aliases: [lake]                   # Optional other names for ./screen
+    name: South Lake Tahoe, CA
+    detail: [Heavenly Village, "{ft}"]      # Small print under the name. {ft} becomes the elevation
+    web_detail: ["{ft}"]              # Optional: a different one for the weather page
+    home: {at: [38.9569, -119.9428], elevation_m: 1910}
+    nearby:                           # Always three, for the regional forecast
+      - {name: Echo Summit, detail: ["{ft}", US-50 summit], at: [38.8124, -120.0338], elevation_m: 2250}
+      - {name: Truckee, detail: ["{ft}"], at: [39.3280, -120.1833], elevation_m: 1773}
+      - {name: Placerville, detail: ["{ft}"], at: [38.7296, -120.7986], elevation_m: 569}
+    heat_f: 90                        # This hot or hotter is red
+    gust_mph: 46                      # Optional: forecast gusts this strong are red
+    nws_alerts: true                  # Optional: National Weather Service alerts (US only)
+    status:                           # The box at the bottom. kind is a module in relay/sources/
+      kind: caltrans                  # Any California highway
+      label: [US-50 Placerville to Tahoe]
+      highway: US 50                  # SR, US or I, then the number
+      # Optional. Without these two, a problem anywhere on the highway counts.
+      landmarks: [Sacramento, Placerville, Pollock Pines, Echo Summit, Meyers, South Lake Tahoe]  # In road order
+      watch: [Placerville, South Lake Tahoe]       # Only this stretch turns the box red
+
+  santa-monica:
+    name: Santa Monica, CA
+    detail: [The Pier]
+    home: {at: [34.0083, -118.4988], elevation_m: 5}
+    nearby:
+      - {name: Malibu, detail: [Coast], at: [34.0259, -118.7798], elevation_m: 10}
+      - {name: Pasadena, detail: ["{ft}"], at: [34.1478, -118.1445], elevation_m: 263}
+      - {name: Los Angeles, detail: [Downtown], at: [34.0522, -118.2437], elevation_m: 89}
+    heat_f: 90
+    status:
+      kind: la_metro
+      label: [Metro E Line, Santa Monica]
+      line: 804                       # Metro's route ID: 801 is the A Line, 804 the E Line
+      stops: [80139, 80138]           # Optional: your stations. Alerts there come first
+
+  loop:
+    name: Chicago, IL
+    detail: [The Loop]
+    home: {at: [41.8857, -87.6309], elevation_m: 181}
+    nearby:
+      - {name: Evanston, detail: [North Shore], at: [42.0451, -87.6877], elevation_m: 183}
+      - {name: O'Hare, detail: [Airport], at: [41.9786, -87.9048], elevation_m: 204}
+      - {name: Midway, detail: [Airport], at: [41.7868, -87.7522], elevation_m: 188}
+    heat_f: 90
+    status:
+      kind: cta
+      label: [CTA 'L', Clark/Lake]
+      routes: [Blue, Brn, G, Org, P, Pink]
+      stations: [40380]               # Optional: map IDs of your stations
+
+# One entry per badge. A name can't change later: it's tied to the badge's update key.
+badges:
+  kitchen:
+    screens: [santa-monica, tahoe, loop]   # Up to 4, in button order (B = next)
+    start: santa-monica               # Optional: shown until someone presses a button
+    wifi: [house, cabin]              # Tried in this order
+    relay: house                      # Optional: which relay sends it updates over Wi-Fi
+  desk:
+    screens: [loop]
+    wifi: [house]
+
+# Optional: which places each relay's weather page shows, in order.
+relays:
+  house: {places: [santa-monica, tahoe]}

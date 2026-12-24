@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather</title>
+<style>
+:root{color-scheme:light dark;--page:#f4f4f2;--card:#fff;--ink:#1a1a1a;--soft:#5e5e5e;--line:#dededa;--red:#a32d2d;--redbg:#fcebeb;--redline:#f09595;--blue:#257de0;--moon:#faeeda;--dark:#6b6b68}
+@media(prefers-color-scheme:dark){:root{--page:#141414;--card:#1f1f1f;--ink:#efefef;--soft:#a8a8a8;--line:#383838;--red:#f7a5a5;--redbg:#3a1c1c;--redline:#7d3636;--blue:#5aa2f0;--moon:#f3e3c3;--dark:#3a3a38}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:0 auto;padding:20px 16px 28px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;margin-bottom:14px}
+h1{font-size:22px;font-weight:500;margin:0}h2{font-size:18px;font-weight:500;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.s{font-size:13px;color:var(--soft)}.m{font-weight:500}.red{color:var(--red)}
+.head{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px;align-items:center}
+.now{font-size:38px;font-weight:500;line-height:1.25}
+.chart{width:100%;height:auto;display:block;overflow:visible}.chart text{font-size:13px;fill:var(--soft)}.chart .hot{fill:var(--red)}
+.warn{margin:10px 0 0;font-weight:500}
+summary{cursor:pointer;margin-top:8px}
+.hrs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px 2px;margin-top:8px;text-align:center;font-size:14px}
+.days,.low{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:10px}
+.days{grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.low{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr)}
+.st{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;overflow-wrap:anywhere}
+.st.bad{border-color:var(--redline);background:var(--redbg);color:var(--red)}.st.bad .s{color:inherit}
+.moon{display:flex;flex-wrap:wrap;gap:14px 32px;align-items:center}
+@media(max-width:700px){.chart text{font-size:29px}.head{grid-template-columns:minmax(0,1fr);gap:10px}.days{grid-template-columns:repeat(4,minmax(0,1fr))}.low{grid-template-columns:repeat(3,minmax(0,1fr))}.st{grid-column:1/-1}.hrs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1 id="date">Weather</h1><span class="s" id="note">Loading…</span></div>
+<div id="places"></div>
+<section class="card moon" id="moon" hidden></section>
+<p class="s">Weather: <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo</a> (CC BY 4.0), NWS alerts. Status: LA Metro, Caltrans, CTA. Moon and meteor showers: calculated here.</p>
+</main>
+<script>
+"use strict";
+const STALE = 75 * 60, OLD = 3 * 3600;
+const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const num = (v, unit = "", places = 0) => v == null ? "--" : v.toFixed(places).replace(/^-(0(\.0*)?)$/, "$1") + unit;
+const local = (t, offset, options) => new Intl.DateTimeFormat("en-US", {timeZone: "UTC", ...options}).format(new Date((t + offset) * 1000));
+const clock = (t, offset) => local(t, offset, {hour: "numeric", minute: "2-digit"}).toLowerCase();
+const hour = (t, offset) => { const h = new Date((t + offset) * 1000).getUTCHours(); return (h % 12 || 12) + (h < 12 ? "a" : "p"); };
+const day = (t, offset, options) => options ? local(t, offset, options) : local(t, offset, {weekday: "short"}) + " " + local(t, offset, {day: "numeric"});
+const red = on => on ? " red" : "";
+let data = null, lost = false;
+
+function chart(hours, place, offset) {
+  const known = hours.map((h, i) => [i, h[1], h[0]]).filter(p => p[1] != null);
+  if (known.length < 2) return "";
+  const temps = known.map(p => p[1]), low = Math.min(...temps), high = Math.max(...temps), span = Math.max(high - low, 12);
+  const x = i => (16 + i * 820 / Math.max(hours.length - 1, 1)).toFixed(1), y = t => (92 - (t - low) / span * 62).toFixed(1);
+  const last = known.length - 1;
+  const labels = known.filter((p, i) => i === last || (i % 3 === 0 && last - i > 1)).map(p =>
+    `<text text-anchor="middle" x="${x(p[0])}" y="${y(p[1]) - 10}"${p[1] >= place.heat ? ' class="hot"' : ""}>${num(p[1], "°")}</text>` +
+    `<text text-anchor="middle" x="${x(p[0])}" y="118">${hour(p[2], offset)}</text>`).join("");
+  return `<svg class="chart" viewBox="0 0 852 124" role="img" aria-label="Hourly temperature: ${num(temps[0])} degrees now, low ${num(low)}, high ${num(high)}">` +
+    `<polyline fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${known.map(p => x(p[0]) + "," + y(p[1])).join(" ")}"/>${labels}</svg>`;
+}
+
+function status(place, now, offset, zone) {
+  const s = place.status;
+  if (!s) return `<div class="st"><span class="m">${esc(place.status_label)}: status unavailable</span><div class="s">${esc(place.phone)}</div></div>`;
+  const old = now - s.at > OLD, bad = s.data.level === "alert" || s.data.level === "severe";
+  const checked = (now - s.at > 86400 ? day(s.at, offset) + ", " : "") + clock(s.at, offset) + " " + zone;
+  return `<div class="st${bad ? " bad" : ""}"><span class="m">${esc(place.status_label)}: ${old ? "status unavailable, last known: " : ""}${esc(s.data.headline)}</span>` +
+    s.data.texts.map(t => `<div>${esc(t)}</div>`).join("") +
+    `<div class="s">Checked ${esc(checked)}${s.data.as_of ? ", reported " + esc(s.data.as_of) : ""}. ${esc(place.phone)}</div></div>`;
+}
+
+function row(place, now) {
+  const kept = place.weather, w = kept && kept.data, offset = w ? w.offset : data.offset, zone = w ? w.zone : data.zone;
+  const title = `<h2>${esc(place.name)}</h2><div class="s">${esc(place.detail)}</div>`;
+  const today = Math.floor((now + offset) / 86400), current = d => Math.floor((d.time + offset) / 86400) >= today;
+  const hours = w ? w.hours.filter(h => h[0] > now - 3600) : [], days = w ? w.days.filter(current) : [];
+  const box = status(place, now, offset, zone);
+  if (!hours.length || !days.length) return `<section class="card">${title}<p>Forecast unavailable right now.</p><div class="low">${box}</div></section>`;
+  const hot = t => t != null && t >= place.heat, windy = g => place.gust > 0 && g != null && g >= place.gust;
+  const alertsOk = place.alerts && now - place.alerts.at <= OLD, alerts = alertsOk ? place.alerts.data : [];
+  const warnings = [...(alerts[0] || [])];
+  const hottest = Math.max(...hours.map(h => h[1] ?? -999)), gustiest = Math.max(...hours.map(h => h[4] ?? 0));
+  if (hot(hottest)) warnings.push("Heat to " + num(hottest, "°"));
+  if (windy(gustiest)) warnings.push("Gusts to " + num(gustiest, " mph"));
+  const d0 = days[0];
+  return `<section class="card"><div class="head"><div>${title}<div class="now${red(hot(hours[0][1]))}">${num(hours[0][1], "°")}</div>` +
+    `<div class="s">High ${num(d0.high, "°")}, low ${num(d0.low, "°")}</div><div class="s">Sun ${clock(d0.sunrise, offset)} / ${clock(d0.sunset, offset)}</div></div>` +
+    `<div><div class="s">Next ${hours.length} hour${hours.length > 1 ? "s" : ""}</div>${chart(hours, place, offset)}</div></div>` +
+    (warnings.length ? `<p class="warn red">${esc(warnings.join(", "))}</p>` : "") +
+    (place.has_alerts && !alertsOk ? `<p class="s">NWS alerts unavailable</p>` : "") +
+    (now - kept.at > STALE ? `<p class="s">This forecast is from ${day(kept.at, offset)}, ${clock(kept.at, offset)} ${esc(zone)}. Newer data isn't available yet.</p>` : "") +
+    `<details data-place="${esc(place.name)}"><summary class="s">Every hour, with rain</summary><div class="hrs">` +
+    hours.map(h => `<div><div class="s">${hour(h[0], offset)}</div><div class="m${red(hot(h[1]))}">${num(h[1], "°")}</div><div class="${red(h[2] >= 40)}">${num(h[2], "%")}</div><div class="s">${num(h[3], '"', 2)}</div></div>`).join("") + `</div></details>` +
+    `<div class="days">` + days.map((d, i) => {
+      const snow = d.snow != null && d.snow >= 0.1, extra = [num(d.chance, "%")];
+      if (snow) extra.push(num(d.snow, '" snow', 1)); else if (d.rain >= 0.005) extra.push(num(d.rain, '"', 2));
+      if (windy(d.gusts)) extra.push("gusts " + num(d.gusts));
+      const isToday = Math.floor((d.time + offset) / 86400) === today;
+      return `<div><div class="s">${isToday ? "Today" : day(d.time, offset)}</div>` +
+        `<div class="m"><span class="${red(hot(d.high))}">${num(d.high, "°")}</span> / ${num(d.low, "°")}</div><div class="s">${esc(d.text)}</div><div class="s${red(snow || windy(d.gusts))}">${extra.join(", ")}</div></div>`;
+    }).join("") + `</div><div class="low">` +
+    w.regions.map((r, i) => {
+      const d = r.days.find(current), names = alerts[i + 1] || [];
+      if (!d) return `<div><div class="s">${esc(r.name)}</div>--</div>`;
+      const extra = [num(d.chance, "%")], snow = d.snow >= 0.05;
+      if (snow) extra.push(num(d.snow, '" snow', 1));
+      extra.push("gusts " + num(d.gusts, " mph"));
+      return `<div><div class="s">${esc(r.name)}</div><div class="m"><span class="${red(hot(d.high))}">${num(d.high, "°")}</span> / ${num(d.low, "°")}</div>` +
+        `<div class="s${red(snow || windy(d.gusts))}">${extra.join(", ")}</div>${names.length ? `<div class="s red">${esc(names.join(", "))}</div>` : ""}</div>`;
+    }).join("") + box + `</div></section>`;
+}
+
+function moonPicture(phase) {
+  const r = 33, waxing = phase < 0.5, bulge = (r * Math.abs(Math.cos(2 * Math.PI * phase))).toFixed(2);
+  const crescent = phase < 0.25 || phase > 0.75, outer = waxing ? 1 : 0, inner = crescent === waxing ? 0 : 1;
+  return `<svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="${r}" fill="var(--dark)"/>` +
+    `<path fill="var(--moon)" d="M36 3A${r} ${r} 0 0 ${outer} 36 69A${bulge} ${r} 0 0 ${inner} 36 3Z"/><circle cx="36" cy="36" r="${r}" fill="none" stroke="#ba7517"/></svg>`;
+}
+
+function draw() {
+  if (!data) return;
+  const now = Date.now() / 1000, offset = data.offset, long = {weekday: "short", month: "short", day: "numeric"};
+  document.getElementById("date").textContent = local(now, offset, {weekday: "long", month: "long", day: "numeric"});
+  const newest = Math.max(0, ...data.places.map(p => p.weather ? p.weather.at : 0));
+  document.getElementById("note").textContent = (lost ? "Can't reach the home server. " : "") +
+    (newest ? "Updated " + clock(newest, offset) + " " + data.zone : "Waiting for the first forecast…");
+  const open = new Set([...document.querySelectorAll("details[open]")].map(d => d.dataset.place));
+  document.getElementById("places").innerHTML = data.places.map(p => row(p, now)).join("");
+  document.querySelectorAll("details").forEach(d => { d.open = open.has(d.dataset.place); });
+  const m = data.moon, s = data.meteors, box = document.getElementById("moon");
+  box.hidden = false;
+  box.innerHTML = moonPicture(m.phase) + `<div><h2>${esc(m.name)}</h2><div class="s">${num(m.lit * 100)}% lit, ${num(m.age, "", 1)} days old</div></div>` +
+    m.next.map(e => `<div><div class="s">${esc(e.name)}</div><div class="m">${day(e.time, offset, long)}</div></div>`).join("") +
+    `<div><div class="s">${s.tonight ? "Meteor shower tonight" : "Next meteor shower"}</div><div class="m${red(s.tonight)}">${esc(s.name)}, ${day(s.evening, offset, long)}</div>` +
+    `<div class="s">Up to ${s.rate} an hour, moon ${num(s.moon_lit * 100)}% lit</div></div>`;
+}
+
+async function load() {
+  try {
+    const reply = await fetch("/weather.json", {cache: "no-store"});
+    if (!reply.ok) throw new Error(reply.status);
+    data = await reply.json();
+    lost = false;
+  } catch { lost = true; if (!data) document.getElementById("note").textContent = "Can't reach the home server."; }
+  draw();
+  // Right after a restart, the first forecast is still on its way.
+  setTimeout(load, data && data.places.every(p => p.weather) ? 5 * 60000 : 10000);
+}
+load();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+</script>
+</body>
+</html>

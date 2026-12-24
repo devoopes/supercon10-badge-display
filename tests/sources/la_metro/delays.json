@@ -1,0 +1,30 @@
+[
+ {
+  "informedEntities": [
+   {
+    "routeId": "804"
+   }
+  ],
+  "effect": "DELAY",
+  "headerText": "Delays",
+  "descriptionText": "Up to 10 minutes.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ },
+ {
+  "informedEntities": [
+   {
+    "routeId": "804"
+   }
+  ],
+  "effect": "DETOUR",
+  "headerText": "Single tracking",
+  "descriptionText": "Trains share one track.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ }
+]

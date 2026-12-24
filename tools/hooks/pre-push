@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stops a push that would publish something private. Turn on: git config core.hooksPath tools/hooks
+cd "$(git rev-parse --show-toplevel)" || exit 1
+while read -r _ new _ old; do
+    case "$new" in *[!0]*) ;; *) continue ;; esac  # Deleting a branch publishes nothing.
+    # Everything the remote doesn't have yet; all of it for a new branch.
+    case "$old" in *[!0]*) set -- "$new" "^$old" ;; *) set -- "$new" ;; esac
+    tools/leak_check.py "$@" || { echo "Push stopped. Take the lines above out of the commits first." >&2; exit 1; }
+done

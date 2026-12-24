@@ -1,0 +1,17 @@
+{
+ "CTAAlerts": {
+  "Alert": {
+   "Headline": "Red Line Suspended",
+   "ShortDescription": "No trains. Use buses.",
+   "SeverityScore": "90",
+   "MajorAlert": "1",
+   "Impact": "Service Change",
+   "ImpactedService": {
+    "Service": {
+     "ServiceType": "R",
+     "ServiceId": "Red"
+    }
+   }
+  }
+ }
+}

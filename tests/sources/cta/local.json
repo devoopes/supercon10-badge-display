@@ -1,0 +1,25 @@
+{
+ "CTAAlerts": {
+  "Alert": [
+   {
+    "Headline": "Trains skip a stop",
+    "ShortDescription": "Use another station.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Brn"
+      },
+      {
+       "ServiceType": "T",
+       "ServiceId": "40380"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

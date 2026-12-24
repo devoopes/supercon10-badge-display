@@ -1,0 +1,249 @@
+[
+ {
+  "name": "SR 1: a closure among many reports",
+  "file": "live-1.html",
+  "options": {
+   "highway": "SR 1"
+  },
+  "level": "severe",
+  "headline": "closed",
+  "shows": [
+   "Is closed from the Point Sur"
+  ]
+ },
+ {
+  "name": "I 5: one area's all-clear doesn't hide another's wind advisory",
+  "file": "live-5.html",
+  "options": {
+   "highway": "I 5"
+  },
+  "level": "alert",
+  "headline": "restrictions reported",
+  "shows": [
+   "high wind advisory"
+  ],
+  "hides": [
+   "No traffic restrictions"
+  ]
+ },
+ {
+  "name": "US 50: a closed connector isn't a closed road",
+  "file": "live-50.html",
+  "options": {
+   "highway": "US 50"
+  },
+  "level": "minor",
+  "headline": "only ramp closures reported",
+  "shows": [
+   "connector"
+  ]
+ },
+ {
+  "name": "I 80: a closed connector and a brake check",
+  "file": "live-80.html",
+  "options": {
+   "highway": "I 80"
+  },
+  "level": "alert",
+  "shows": [
+   "brake check"
+  ]
+ },
+ {
+  "name": "US 101: restrictions",
+  "file": "live-101.html",
+  "options": {
+   "highway": "US 101"
+  },
+  "level": "alert",
+  "headline": "restrictions reported"
+ },
+ {
+  "name": "SR 120: closed for the winter",
+  "file": "live-120.html",
+  "options": {
+   "highway": "SR 120"
+  },
+  "level": "severe",
+  "headline": "closed",
+  "shows": [
+   "Tioga Pass"
+  ]
+ },
+ {
+  "name": "US 395: chains, worst first",
+  "file": "live-395.html",
+  "options": {
+   "highway": "US 395"
+  },
+  "level": "severe",
+  "headline": "chain controls in effect",
+  "shows": [
+   "Chains or snow tires"
+  ]
+ },
+ {
+  "name": "a wrapped line that starts with a road's name",
+  "file": "made-up-wrapped.html",
+  "options": {
+   "highway": "SR 1"
+  },
+  "level": "severe",
+  "headline": "closed",
+  "shows": [
+   "Is closed from Ragged Point",
+   "SR 46"
+  ]
+ },
+ {
+  "name": "a closure at the end of a long report",
+  "file": "made-up-long.html",
+  "options": {
+   "highway": "SR 1"
+  },
+  "level": "severe",
+  "headline": "closed",
+  "shows": [
+   "Is closed 2 mi north of Gorda"
+  ]
+ },
+ {
+  "name": "a ramp closed, and the road closed from a ramp",
+  "file": "made-up-ramp-and-snow.html",
+  "options": {
+   "highway": "US 50"
+  },
+  "level": "severe",
+  "headline": "closed"
+ },
+ {
+  "name": "\"service\" is not ice",
+  "file": "made-up-service.html",
+  "options": {
+   "highway": "US 50"
+  },
+  "level": "alert",
+  "headline": "restrictions reported"
+ },
+ {
+  "name": "nothing reported",
+  "file": "made-up-clear.html",
+  "options": {
+   "highway": "US 50"
+  },
+  "level": "clear",
+  "headline": "no restrictions reported"
+ },
+ {
+  "name": "watch: closed far from the stretch",
+  "file": "made-up-stretch.html",
+  "options": {
+   "highway": "US 50",
+   "landmarks": [
+    "Sacramento",
+    "Placerville",
+    "Pollock Pines",
+    "Echo Summit",
+    "Meyers",
+    "South Lake Tahoe"
+   ],
+   "watch": [
+    "Meyers",
+    "South Lake Tahoe"
+   ]
+  },
+  "level": "minor",
+  "headline": "no restrictions on this stretch",
+  "shows": [
+   "Elsewhere: Is closed"
+  ]
+ },
+ {
+  "name": "watch: some miles past a landmark still counts",
+  "file": "made-up-stretch.html",
+  "options": {
+   "highway": "US 50",
+   "landmarks": [
+    "Sacramento",
+    "Placerville",
+    "Pollock Pines",
+    "Echo Summit",
+    "Meyers",
+    "South Lake Tahoe"
+   ],
+   "watch": [
+    "Pollock Pines",
+    "Echo Summit"
+   ]
+  },
+  "level": "severe",
+  "headline": "closed"
+ },
+ {
+  "name": "watch: a closure spanning the stretch without naming it",
+  "file": "made-up-spanning.html",
+  "options": {
+   "highway": "US 50",
+   "landmarks": [
+    "Sacramento",
+    "Placerville",
+    "Pollock Pines",
+    "Echo Summit",
+    "Meyers",
+    "South Lake Tahoe"
+   ],
+   "watch": [
+    "Pollock Pines",
+    "Echo Summit"
+   ]
+  },
+  "level": "severe",
+  "headline": "closed"
+ },
+ {
+  "name": "watch: a place it doesn't know is always shown",
+  "file": "made-up-unplaced.html",
+  "options": {
+   "highway": "US 50",
+   "landmarks": [
+    "Sacramento",
+    "Placerville",
+    "Pollock Pines",
+    "Echo Summit",
+    "Meyers",
+    "South Lake Tahoe"
+   ],
+   "watch": [
+    "Meyers",
+    "South Lake Tahoe"
+   ]
+  },
+  "level": "severe",
+  "headline": "closed"
+ },
+ {
+  "name": "a different road than the page is for",
+  "file": "live-5.html",
+  "options": {
+   "highway": "SR 1"
+  },
+  "level": "unknown"
+ },
+ {
+  "name": "the page was redesigned",
+  "file": "changed-page.html",
+  "options": {
+   "highway": "US 50"
+  },
+  "level": "unknown"
+ },
+ {
+  "name": "the road is there but empty",
+  "file": "empty-section.html",
+  "options": {
+   "highway": "US 50"
+  },
+  "level": "unknown"
+ },
+  {"name": "a closed ramp doesn't hide a closed road", "file": "made-up-ramp-then-road.html", "options": {"highway": "SR 1"}, "level": "severe", "headline": "closed"}
+]

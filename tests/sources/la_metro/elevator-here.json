@@ -1,0 +1,17 @@
+[
+ {
+  "informedEntities": [
+   {
+    "routeId": "804",
+    "stopId": "80138B"
+   }
+  ],
+  "effect": "ACCESSIBILITY_ISSUE",
+  "headerText": "Elevator",
+  "descriptionText": "Out of service.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ }
+]

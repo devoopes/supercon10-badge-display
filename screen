@@ -1,0 +1,87 @@
+#!/bin/bash
+# Draws a badge screen on this Mac from live data, using the badge's own rendering code.
+#
+#   ./screen NAME        A place in config.yaml, by its name or an alias
+#   ./screen all         Every place
+#
+# Options:
+#   -o FILE     Write the PNG here (one place only). Default: screens/<name>.png
+#   -n          Don't open the PNG afterwards
+#   -k          Keep the downloaded data in screens/data-<name>/ (to re-render or debug)
+#
+# Needs: ESP-IDF v5.5.2 at ~/esp/esp-idf-v5.5.2 (only for cJSON, no ESP-IDF setup needed)
+# and Xcode's command-line tools. The renderer is rebuilt automatically when the code changes.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+HOST="$ROOT/firmware/host"
+OUT_DIR="$ROOT/screens"
+AGENT="BillboardWeather/1.0 (personal e-paper display)"
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+output="" open_png=1 keep=0 targets=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) [ $# -ge 2 ] || usage 2; output="$2"; shift 2 ;;
+        -n) open_png=0; shift ;;
+        -k) keep=1; shift ;;
+        -h|--help) usage ;;
+        -*) echo "unknown option $1" >&2; usage 2 ;;
+        *) targets+=("$1"); shift ;;
+    esac
+done
+[ ${#targets[@]} -gt 0 ] || usage 2
+if [ -n "$output" ] && { [ ${#targets[@]} -gt 1 ] || [ "${targets[0]}" = all ]; }; then echo "-o works with one place only" >&2; exit 2; fi
+
+make -s -C "$HOST" preview
+
+if [ "${targets[0]}" = all ]; then
+    targets=()
+    while IFS= read -r line; do targets+=("$line"); done < <("$HOST/preview" list)
+fi
+
+fetch() {  # url file -> 0 on success
+    curl -fsSL --retry 2 --max-time 25 -A "$AGENT" -o "$2" "$1"
+}
+
+pngs=()
+for target in "${targets[@]}"; do
+    name="$target"
+    if ! found="$("$HOST/preview" urls "$target")"; then
+        echo "places: $("$HOST/preview" list | tr '\n' ' ')" >&2; exit 2
+    fi
+    data="$(mktemp -d)"
+    urls=()
+    while IFS= read -r line; do urls+=("$line"); done <<< "$found"
+
+    echo "== $name"
+    if ! fetch "${urls[0]}" "$data/forecast.json"; then
+        echo "   forecast download failed (Open-Meteo); try again in a minute" >&2; rm -rf "$data"; exit 1
+    fi
+    # Like the badge: a failed status download shows as "status unavailable" instead of stopping.
+    fetch "${urls[1]}" "$data/status" || { echo "   status download failed; the box will say unavailable" >&2; : > "$data/status"; }
+    alerts=()
+    for i in 1 2 3 4; do
+        url="${urls[$((i + 1))]}"
+        file="$data/alerts-$i.json"
+        [ "$url" = - ] && break  # This place doesn't use NWS alerts.
+        # Like the badge: a failed alert download counts as not checked.
+        fetch "$url" "$file" || : > "$file"
+        alerts+=("$file")
+    done
+
+    png="${output:-$OUT_DIR/$name.png}"
+    mkdir -p "$(dirname "$png")"
+    # 5000 mV = on USB, which keeps the battery reading out of the way.
+    "$HOST/preview" "$target" "$data/forecast.json" "$data/status" "$data/screen.ppm" "$(date +%s)" 5000 \
+        1 1 ${alerts[@]+"${alerts[@]}"} | sed 's/^/   /'
+    sips -s format png "$data/screen.ppm" --out "$png" >/dev/null 2>&1 \
+        || magick "$data/screen.ppm" "$png"
+    echo "   $png"
+    pngs+=("$png")
+
+    if [ "$keep" = 1 ]; then rm -rf "$OUT_DIR/data-$name"; mv "$data" "$OUT_DIR/data-$name"; else rm -rf "$data"; fi
+done
+
+if [ "$open_png" = 1 ]; then open "${pngs[@]}"; fi

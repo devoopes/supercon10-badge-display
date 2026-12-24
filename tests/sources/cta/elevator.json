@@ -1,0 +1,21 @@
+{
+ "CTAAlerts": {
+  "Alert": [
+   {
+    "Headline": "Elevator",
+    "ShortDescription": "Out of service.",
+    "SeverityScore": "20",
+    "MajorAlert": "0",
+    "Impact": "Elevator Status",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "T",
+       "ServiceId": "40380"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

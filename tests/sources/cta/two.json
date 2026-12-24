@@ -1,0 +1,36 @@
+{
+ "CTAAlerts": {
+  "Alert": [
+   {
+    "Headline": "Red delays",
+    "ShortDescription": "Slow.",
+    "SeverityScore": "50",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Brown delays",
+    "ShortDescription": "Slow.",
+    "SeverityScore": "45",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Brn"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

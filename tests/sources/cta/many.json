@@ -1,0 +1,217 @@
+{
+ "CTAAlerts": {
+  "ErrorCode": "0",
+  "Alert": [
+   {
+    "Headline": "Red Line 1",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 2",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 3",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 4",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 5",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 6",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 7",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 8",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 9",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 10",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 11",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 12",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 13",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "40",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line 14",
+    "ShortDescription": "Delays.",
+    "SeverityScore": "90",
+    "MajorAlert": "1",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

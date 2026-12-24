@@ -1,0 +1,117 @@
+[
+ {
+  "name": "another line, and a small note",
+  "file": "none.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn"
+   ],
+   "stations": [
+    "40380"
+   ]
+  },
+  "level": "clear",
+  "headline": "no disruptions reported",
+  "shows": [
+   "No Red or Brown Line alerts right now."
+  ]
+ },
+ {
+  "name": "a suspended line, sent as one object",
+  "file": "suspended.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn"
+   ],
+   "stations": [
+    "40380"
+   ]
+  },
+  "level": "severe",
+  "headline": "major delays or suspension",
+  "shows": [
+   "No trains."
+  ],
+  "hides": [
+   "Use buses"
+  ]
+ },
+ {
+  "name": "a change at a chosen station",
+  "file": "local.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn"
+   ],
+   "stations": [
+    "40380"
+   ]
+  },
+  "level": "alert",
+  "headline": "service change at a local station"
+ },
+ {
+  "name": "an elevator at a chosen station is only a note",
+  "file": "elevator.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn"
+   ],
+   "stations": [
+    "40380"
+   ]
+  },
+  "level": "minor",
+  "headline": "no major disruptions"
+ },
+ {
+  "name": "two disruptions",
+  "file": "two.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn"
+   ],
+   "stations": [
+    "40380"
+   ]
+  },
+  "level": "alert",
+  "headline": "2 service disruptions on the lines"
+ },
+ {
+  "name": "no alerts at all, three lines",
+  "file": "no-alerts.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn",
+    "P"
+   ]
+  },
+  "level": "clear",
+  "shows": [
+   "No Red, Brown or Purple Line alerts right now."
+  ]
+ },
+ {
+  "name": "an error instead of alerts",
+  "file": "error.json",
+  "options": {
+   "routes": [
+    "Red",
+    "Brn"
+   ],
+   "stations": [
+    "40380"
+   ]
+  },
+  "level": "unknown"
+ },
+  {"name": "an error code isn't all clear", "file": "error-code.json", "options": {"routes": ["Red"]}, "level": "unknown"},
+  {"name": "a suspension after a dozen small alerts", "file": "many.json", "options": {"routes": ["Red"]}, "level": "severe", "headline": "major delays or suspension"}
+]

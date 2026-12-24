@@ -1,0 +1,17 @@
+[
+ {
+  "informedEntities": [
+   {
+    "routeId": "804",
+    "stopId": "80122"
+   }
+  ],
+  "effect": "NO_SERVICE",
+  "headerText": "E Line",
+  "descriptionText": "No trains\nat Expo. More text.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ }
+]

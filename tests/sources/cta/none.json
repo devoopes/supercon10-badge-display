@@ -1,0 +1,36 @@
+{
+ "CTAAlerts": {
+  "Alert": [
+   {
+    "Headline": "Pink Line",
+    "ShortDescription": "Suspended.",
+    "SeverityScore": "80",
+    "MajorAlert": "1",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Pink"
+      }
+     ]
+    }
+   },
+   {
+    "Headline": "Red Line note",
+    "ShortDescription": "A small change.",
+    "SeverityScore": "20",
+    "MajorAlert": "0",
+    "Impact": "Service Change",
+    "ImpactedService": {
+     "Service": [
+      {
+       "ServiceType": "R",
+       "ServiceId": "Red"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,60 @@
+[
+ {
+  "informedEntities": [
+   {
+    "routeId": "801",
+    "stopId": "80101S"
+   }
+  ],
+  "effect": "DETOUR",
+  "headerText": "Other line",
+  "descriptionText": "Not ours.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ },
+ {
+  "informedEntities": [
+   {
+    "routeId": "804",
+    "stopId": "80999"
+   }
+  ],
+  "effect": "ACCESSIBILITY_ISSUE",
+  "headerText": "Elevator",
+  "descriptionText": "Out at another station.",
+  "activePeriod": {
+   "start": 1797996400,
+   "end": 1798003600
+  }
+ },
+ {
+  "informedEntities": [
+   {
+    "routeId": "804"
+   }
+  ],
+  "effect": "DELAY",
+  "headerText": "Over",
+  "descriptionText": "Finished.",
+  "activePeriod": {
+   "start": 1797991000,
+   "end": 1797999990
+  }
+ },
+ {
+  "informedEntities": [
+   {
+    "routeId": "804"
+   }
+  ],
+  "effect": "DELAY",
+  "headerText": "Later",
+  "descriptionText": "Next week.",
+  "activePeriod": {
+   "start": 1798604800,
+   "end": 1798691200
+  }
+ }
+]
