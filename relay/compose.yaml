@@ -8,7 +8,6 @@ services:
     environment:
       RELAY_TOKEN: ${RELAY_TOKEN:?copy the .env that push-update relay writes here}
       WEBSITE: ${WEBSITE:-off}  # "WEBSITE=on" in .env adds the weather page at http://<server>:3139
-      OLD_PORT: ${OLD_PORT:-off}  # "OLD_PORT=on" also answers badges that still look on 8787
     volumes:
       - data:/data
       - ./config:/config:ro  # places.json for the weather page, if you use it

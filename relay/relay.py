@@ -12,7 +12,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PORT = 3139
-OLD_PORT = 8787  # Badge firmware from before 2026-12-24 looks here. OLD_PORT=on answers it too.
 DATA = Path(os.environ.get("DATA", "/data"))
 ADMIN = os.environ.get("RELAY_TOKEN", "")
 MAX_PACKAGE = 4 * 1024 * 1024
@@ -226,10 +225,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, summary(parts[2], record))
 
 
-def answer_discovery(port):
+def answer_discovery():
     """Badges broadcast "badge-relay?" to find the relay, so its address can change."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("", port))
+    sock.bind(("", PORT))
     while True:
         try:
             question, sender = sock.recvfrom(64)
@@ -256,13 +255,9 @@ if __name__ == "__main__":
     if len(ADMIN) < 20:
         sys.exit("RELAY_TOKEN is missing. Run ./push-update relay, then copy the .env it writes here.")
     DATA.mkdir(parents=True, exist_ok=True)
-    ports = [PORT] + ([OLD_PORT] if os.environ.get("OLD_PORT", "").strip().lower() == "on" else [])
-    servers = [ThreadingHTTPServer(("", port), Handler) for port in ports]
-    for port in ports:
-        threading.Thread(target=answer_discovery, args=(port,), daemon=True).start()
+    server = ThreadingHTTPServer(("", PORT), Handler)
+    threading.Thread(target=answer_discovery, daemon=True).start()
     if os.environ.get("WEBSITE", "").strip().lower() == "on":
         start_website()
-    print("badge relay listening on port", " and ".join(map(str, ports)), flush=True)
-    for server in servers[1:]:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-    servers[0].serve_forever()
+    print("badge relay listening on port", PORT, flush=True)
+    server.serve_forever()

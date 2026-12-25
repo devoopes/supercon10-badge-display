@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Update a badge over Wi-Fi, through the relay at the house where it lives.
 
-  ./push-update relay NAME ADDRESS    set up a relay (ADDRESS: its Tailscale IP or name)
+  ./push-update relay NAME ADDRESS    set up a relay (ADDRESS: its IP address or name)
   ./push-update usb BADGE             build the image for a badge's one USB flash
   ./push-update BADGE                 build, encrypt and leave an update for BADGE
   ./push-update status                what every badge is running, and when it last checked in
@@ -22,7 +22,7 @@ import badge_config  # noqa: E402
 PRIVATE = badge_config.config_path().parent
 IDF = Path(os.environ.get("IDF_PATH", Path.home() / "esp/esp-idf-v5.5.2"))
 IDF_ENV = Path.home() / ".espressif/python_env/idf5.5_py3.12_env"
-PORT, OLD_PORT = 3139, 8787  # Relays set up before 2026-12-24 answer only on the old one.
+PORT = 3139
 APP, SLOT = "billboard_weather_standalone.bin", 0x300000
 KEYS = PRIVATE / "update-keys.json"
 
@@ -68,18 +68,16 @@ def call(relay_name, method, path, body=None):
     relay = load_keys()["relays"].get(relay_name)
     if not relay:
         sys.exit(f"Relay {relay_name!r} isn't set up. Run ./push-update relay {relay_name} ADDRESS")
-    for port in (PORT, OLD_PORT):
-        request = urllib.request.Request(f"http://{relay['address']}:{port}/v1/{path}", data=body, method=method,
-                                         headers={"Authorization": "Bearer " + relay["token"]})
-        try:
-            with urllib.request.urlopen(request, timeout=60) as reply:
-                return json.load(reply)
-        except urllib.error.HTTPError as error:
-            sys.exit(f"The {relay_name} relay refused: {error.read().decode(errors='replace')}")
-        except OSError as error:
-            if port == PORT and isinstance(getattr(error, "reason", error), ConnectionRefusedError):
-                continue
-            raise ConnectionError(f"Can't reach the {relay_name} relay at {relay['address']} ({error}). Is Tailscale on?")
+    request = urllib.request.Request(f"http://{relay['address']}:{PORT}/v1/{path}", data=body, method=method,
+                                     headers={"Authorization": "Bearer " + relay["token"]})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"The {relay_name} relay refused: {error.read().decode(errors='replace')}")
+    except OSError as error:
+        raise ConnectionError(f"Can't reach the {relay_name} relay at {relay['address']} ({error}). "
+                              "Are you on its network, or its VPN?")
 
 
 def build(name, config, fail=False):

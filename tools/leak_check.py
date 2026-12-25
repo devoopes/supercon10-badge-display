@@ -23,7 +23,7 @@ if __name__ == "__main__":
 
 PATTERNS = {"a hardware address": rb"(?i)\b(?:7c:e8:b1|90:da:72)(?::[0-9a-f]{2}){3}\b",
             "a home folder": rb"/(?:Users|home)/(?!you\b|runner\b)[a-z][a-z0-9_-]+/",
-            "a Tailscale address": rb"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"}
+            "a private VPN address": rb"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"}
 NEVER = re.compile(r"\.(bin|elf|bwu)$|(^|/)(\.env|config\.yaml|places\.json|update-keys[^/]*\.json|wifi_config\.h)$")
 
 
