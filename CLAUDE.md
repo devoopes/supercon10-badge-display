@@ -1,4 +1,4 @@
-# billboard-weather
+# supercon10-badge-display
 
 Standalone e-paper weather dashboard firmware for the Hackaday Supercon 2026 Billboard
 badge (ESP32-S3). The README is the full guide; this is the short version for Claude.

@@ -1,4 +1,4 @@
-# billboard-weather
+# supercon10-badge-display
 
 A standalone e-paper weather dashboard for the Hackaday Supercon 2026 **Billboard badge**
 (ESP32-S3, 9.7" black/white/red e-paper). The badge fetches everything itself over
