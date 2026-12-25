@@ -44,4 +44,4 @@ Based on John Walker's moontool, which is in the public domain.
 
 ## Photos (`docs/led-cut-*.png`)
 
-By Elliot Williams, used with permission. Not covered by the MIT license.
+By [Elliot Williams (@hexagon5un)](https://github.com/hexagon5un), used with permission. Not covered by the MIT license.

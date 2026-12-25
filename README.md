@@ -123,14 +123,13 @@ Menu+.
   A failed fetch retries in 15 minutes, then 1 hour, then every 3 hours until midnight.
 - Sleeps between updates (deep sleep, about 23 h 58 min).
 - **Clock:** every wake sets the time from a public NTP server (`pool.ntp.org`). The
-  sleep timer runs on an on-chip oscillator that can be several percent off (about 4%
-  slow seen here: the midnight update landed near 1 am). The badge measures that each
-  night against NTP and corrects the next sleep, so it converges on 12:02 am within a
+  sleep timer runs on an on-chip oscillator that can be several percent off. The badge measures
+  that each night against NTP and corrects the next sleep, so it converges on 12:02 am within a
   night or two. A wake that comes early just sleeps again until midnight.
 - The battery is a 3.7 V 1,800 mAh LiPo (NOVACELL 505060P). The nightly update costs
   roughly 1–2 mAh. The bigger drain is likely the eight LEDs, which are wired straight
   to the 3.3 V supply and draw a little current even when dark. That can't be switched
-  off in software. The estimate is about 1–4 weeks per charge, still to be measured. Use USB
+  off in software. Expect roughly 1–4 weeks per charge; that's an estimate. Use USB
   power for permanent installs, or cut the LED supply (below) for long battery life.
 - The battery percentage in the header is from the battery voltage; treat it as rough.
 
@@ -166,12 +165,13 @@ LED string. Cut it anywhere between SAO 1's VCC pin and the LEDs.
 | --- | --- |
 | ![Back of the board at SAO 1](docs/led-cut-back.png) | ![Front of the board at SAO 1](docs/led-cut-front.png) |
 
+Photos: [Elliot Williams (@hexagon5un)](https://github.com/hexagon5un), used with permission.
+
 Three ways to do it:
 
 1. **Back, at SAO 1.** The cut doesn't show from the front, but it also takes power from
-   the SAO ports. Elliot Williams says all of them, because they share one 3.3 V rail on
-   the front; Bud remembered only the rightmost one losing power. Either way this firmware
-   uses no SAOs, so nothing is lost here.
+   the SAO ports, probably all of them. This firmware doesn't use them, but any add-on you plug
+   in would stay off.
 2. **Front, on the trace from SAO 1's VCC pin to the LEDs.** The SAO ports keep power. The
    cut shows on the front; a Sharpie hides it.
 3. **Front, under the SAO 1 connector.** Desolder the SAO 1 header, cut under its footprint,
@@ -187,8 +187,7 @@ Afterwards:
   forecast yet" or "status unavailable".
 - **To undo it:** bridge the cut with a blob of solder or a short wire.
 
-Source: Elliot Williams and Bud Lightbeer in the Hackaday Supercon Discord `#badge-hacking`,
-2026-11-24 and 25. The board images are Elliot's.
+Thanks to Elliot Williams and Bud Lightbeer for working this out.
 
 ## LEDs
 
@@ -209,10 +208,12 @@ A red LED, by position:
 
 - **2nd — Wi-Fi.** Check the networks in `config.yaml` and that
   the badge is in range of 2.4 GHz. The screen says "No forecast yet"; it retries
-  every 15 minutes.
+  after 15 minutes, then 1 hour, then every 3 hours.
 - **3rd or 4th — data.** Wi-Fi worked but a source didn't answer. A missing status box
   shows "status unavailable" in red with the phone number.
-- **5th — screen.** The panel refresh failed. Press RESET to try again.
+- **5th — screen.** The panel refresh failed. Press RESET to try again. If it keeps happening,
+  or the picture is scrambled, build with `-DPANEL_DIAGNOSTIC=1`: it tries four panel settings in turn
+  and shows which one works.
 
 ## Wi-Fi
 
@@ -238,8 +239,8 @@ wifi:
 
 Badges sleep with Wi-Fi off, so an update can't reach one directly. Instead, each house runs a
 small **relay** (a Docker container in [`relay/`](relay/)) that holds updates for the badges
-there. You push to the relay from anywhere over Tailscale; the badge collects it at its next
-wake, just after midnight, or when someone presses **RESET** or **B**.
+there. You push to the relay from your computer; the badge collects it at its next wake, just after
+midnight, or when someone presses **RESET** or **B**.
 
 ```bash
 ./push-update kitchen
@@ -268,10 +269,10 @@ to the badge in `config.yaml`, and in `compose.yaml` replace `network_mode: host
 `ports: ["3139:3139"]`. The badge and the server must be on networks that can reach each other;
 guest Wi-Fi often can't.
 
-1. On the Mac, with the server's Tailscale address:
+1. On your computer, with the server's address:
 
    ```bash
-   ./push-update relay house 100.x.y.z
+   ./push-update relay house 192.0.2.10
    ```
 
 2. Copy `relay/` to the server. Then copy what's in `badge-private/relays/house/` into it: `.env`
@@ -282,12 +283,8 @@ guest Wi-Fi often can't.
    docker compose up -d --build
    ```
 
-Don't forward port 3139 on the router. Tailscale and the local network are enough.
-
-**Moving from port 8787:** relays and badges set up before 2026-12-24 used 8787, and the port is
-built into the badge firmware. Update the relay first, with `OLD_PORT=on` in its `.env` so it
-answers on both ports. Then push an update to each badge there, and remove the line once they
-have all checked in on the new version.
+Don't forward port 3139 on the router: the relay uses plain HTTP. To push from outside the house, use a
+VPN.
 
 ### Weather page
 
@@ -317,12 +314,12 @@ and keeps the last good copy, with its time, if a source fails. If the page brea
 
 ### Add a badge
 
-A badge needs **one last USB flash**, for the two-slot layout and its own key:
+A badge's first flash has to be over USB. It sets up the two slots and the badge's own key:
 
 1. Add it under `badges` in `config.yaml`, with a `relay`. One entry per badge, even if two show the
    same screens. Its name can't change later.
-2. `./push-update usb <badge>`, then flash the file it names at `0x0` (BRB first) and press
-   **RESET**. This erases the saved screen choice and battery history, this once.
+2. `./push-update usb <badge>`, then flash the file it names, as in
+   [Flash a badge](#flash-a-badge). This erases the saved screen choice and battery history, this once.
 
 **Back up `badge-private/update-keys.json`.** It holds every badge's update key and the relay tokens.
 Without it, a badge needs another USB flash. Updates are encrypted with the badge's key,
@@ -365,7 +362,7 @@ server's LAN address.
 There are no ready-made images, because each one has its owner's Wi-Fi inside. [Build](#build) yours
 first.
 
-1. Plug in USB. **BRB:** hold **BOOT**, press and release **RESET**, release **BOOT**.
+1. Plug in USB and put the badge in flashing mode: hold **BOOT**, press and release **RESET**, release **BOOT**.
 2. Find the port: `ls /dev/cu.usbmodem*` (it changes between USB sockets).
 3. Flash, with your badge's name and port:
 
@@ -377,23 +374,6 @@ first.
 
 Close any serial monitor first: only one program can use the USB port. The USB
 connection drops during refreshes and while the badge sleeps; that's normal.
-
-### Badges that had problems
-
-Four things seen on real badges. In each case the flash itself went fine.
-
-- **One half of the screen never finishes, and the picture doesn't change.** Hackaday's stock firmware
-  hung the same way, so it wasn't this code: most likely a loose ribbon cable. It came back on its own
-  days later. Don't put a badge like that somewhere hard to reach.
-- **Scrambled, mirrored text (fixed).** Badges shipped with one of two panel types, driver 8 or driver B,
-  which take pixel data in opposite bit orders. The firmware now reads the type from the panel.
-- **Slow refreshes.** Driver-8 panels take about 97 s, against about 33 s, so the time limit is 240 s.
-- **Stuck on the fifth LED (fixed).** On some panels the right half never reports "ready", though it draws
-  fine. The firmware now goes ahead once one half has been ready on its own: 1 s before the drawing
-  starts, 5 s after it ends. Another owner reports the same (Hackaday PR #37).
-
-**Takeaway:** badges that look identical aren't. If one misbehaves, build it with
-`-DPANEL_DIAGNOSTIC=1`, which tries four panel settings in turn and shows which one works.
 
 ## Build
 
@@ -413,24 +393,6 @@ cd firmware/build-kitchen && esptool --chip esp32s3 merge_bin -o kitchen-full.bi
 ```
 
 For a badge with a relay, `./push-update usb kitchen` does both steps and turns on updates over Wi-Fi.
-
-### Panel power
-
-Every build switches the panel's supply (GPIO48, low = on) on for each refresh and latches
-it off through deep sleep, and sends driver-B panels their booster command, as Hackaday's
-firmware does.
-
-### Fast refresh bench test
-
-An experiment, not used by the weather screens yet. `-DFAST_TEST=1` builds a test that needs
-no Wi-Fi: a normal full refresh, six updates that redraw only the changed pixels in the footer
-(black and white, under a second of drawing each), then a full refresh at the panel's 31 C
-setting, which other badge projects found scans faster. Driver-B panels only. Afterwards,
-flash the badge's normal image again.
-
-```bash
-cd firmware && idf.py -B build-fast-test -DBADGE=kitchen -DFAST_TEST=1 build
-```
 
 ### Previews on a computer
 
