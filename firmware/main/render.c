@@ -132,7 +132,8 @@ static void rule(canvas_t *cv, int y)
 static const int curve[][2] = {{3300, 0}, {3500, 5}, {3650, 10}, {3730, 20}, {3770, 30}, {3790, 40},
                                {3820, 50}, {3870, 60}, {3920, 70}, {3980, 80}, {4080, 90}, {4200, 100}};
 
-static void battery(canvas_t *cv, int supply_mv)
+// Small, on the "Updated" line, ending at `right`.
+static void battery(canvas_t *cv, int right, int supply_mv)
 {
     int percent = -1;
     bool usb = false;
@@ -148,19 +149,16 @@ static void battery(canvas_t *cv, int supply_mv)
     }
     bool low = percent >= 0 && percent <= 20;
     int ink = low ? INK_RED : INK_BLACK;
-    enum { X = 520 };
-    outline(cv, X, 22, X + 33, 41, 2, ink);
-    canvas_fill(cv, X + 34, 27, X + 37, 36, ink);
     char label[16];
-    if (percent >= 0) {
-        int width = (int)lroundf(27.0f * percent / 100);
-        if (width) canvas_fill(cv, X + 4, 26, X + 3 + width, 37, ink);
-        snprintf(label, sizeof(label), "~%d%%", percent);
-    } else {
-        snprintf(label, sizeof(label), usb ? "USB" : DASH);
-    }
-    canvas_text(cv, X + 46, 20, label, &font_b18, ink, ALIGN_LEFT);
-    if (low) canvas_text(cv, X, 45, "Needs charging", &font_r11, INK_RED, ALIGN_LEFT);
+    if (percent >= 0) snprintf(label, sizeof(label), low ? "~%d%% LOW" : "~%d%%", percent);
+    else snprintf(label, sizeof(label), usb ? "USB" : DASH);
+    enum { ICON = 24 };
+    int x = right - canvas_text_width(&font_r14, label) - ICON - 6;
+    outline(cv, x, 41, x + ICON - 3, 52, 1, ink);
+    canvas_fill(cv, x + ICON - 2, 44, x + ICON - 1, 49, ink);
+    int width = percent > 0 ? (int)lroundf(18.0f * percent / 100) : 0;
+    if (width) canvas_fill(cv, x + 2, 43, x + 1 + width, 50, ink);
+    canvas_text(cv, right, 38, label, &font_r14, ink, ALIGN_RIGHT);
 }
 
 // ---- Weather icons ----------------------------------------------------------
@@ -256,22 +254,170 @@ static void icon(canvas_t *cv, int cx, int cy, int size, int code, int is_day)
 
 // ---- Dashboard sections -----------------------------------------------------
 
-static void header(canvas_t *cv, const weather_t *w, time_t now, const dashboard_info_t *info)
+static bool hot(float temperature, const dashboard_info_t *info)
+{
+    return !isnan(temperature) && temperature >= info->location->heat_f;
+}
+
+static bool gusty(float gusts, const dashboard_info_t *info)
+{
+    return info->location->gust_mph > 0 && !isnan(gusts) && gusts >= info->location->gust_mph;
+}
+
+// Rain that deserves red: inches in a day, and in one hour.
+#define HEAVY_DAY 2.0f
+#define HEAVY_HOUR 0.3f
+
+static bool heavy_hour(float inches) { return !isnan(inches) && inches >= HEAVY_HOUR; }
+
+static bool heavy_day(const weather_t *w, int day)
+{
+    if (!isnan(w->day_precipitation[day]) && w->day_precipitation[day] >= HEAVY_DAY) return true;
+    for (int i = 0; day == 0 && i < w->hours; i++)
+        if (w->hour_time[i] < w->day_time[1] && heavy_hour(w->hour_precipitation[i])) return true;
+    return false;
+}
+
+// The forecast's snow total often misses a dusting, so a day that is cold and wet enough counts as possible.
+#define SNOW_POSSIBLE_LOW 36
+#define SNOW_POSSIBLE_CHANCE 30
+typedef enum { SNOW_NONE, SNOW_POSSIBLE, SNOW_FORECAST } snow_t;
+
+static snow_t snow_on(const weather_t *w, int day)
+{
+    if (!isnan(w->day_snow[day]) && w->day_snow[day] >= 0.1f) return SNOW_FORECAST;
+    return w->day_low[day] <= SNOW_POSSIBLE_LOW && w->day_probability[day] >= SNOW_POSSIBLE_CHANCE  // False for NAN.
+        ? SNOW_POSSIBLE : SNOW_NONE;
+}
+
+static void snowflake(canvas_t *cv, int cx, int cy, int size, int width, int ink)
+{
+    const float PI = 3.14159265f;
+    for (int arm = 0; arm < 6; arm++) {
+        float angle = PI * arm / 3 + PI / 2, c = cosf(angle), s = sinf(angle);
+        canvas_line(cv, cx, cy, (int)lroundf(cx + size * c), (int)lroundf(cy + size * s), width, ink);
+        for (int side = -1; side <= 1; side += 2) {
+            float branch = angle + side * PI / 4, x = cx + 0.55f * size * c, y = cy + 0.55f * size * s;
+            canvas_line(cv, (int)lroundf(x), (int)lroundf(y), (int)lroundf(x + 0.38f * size * cosf(branch)),
+                        (int)lroundf(y + 0.38f * size * sinf(branch)), width, ink);
+        }
+    }
+}
+
+// Which days have snow, or could: "TUESDAY", "TUE, SAT", or "TUE TO SUN" for three or more in a row.
+static snow_t snow_days(const weather_t *w, char *out, size_t size)
+{
+    snow_t level = SNOW_NONE;
+    for (int i = 0; i < WEATHER_DAYS; i++)
+        if (snow_on(w, i) > level) level = snow_on(w, i);
+    *out = 0;
+    if (level == SNOW_NONE) return level;
+    int count = 0, first = -1, last = 0;
+    for (int i = 0; i < WEATHER_DAYS; i++)
+        if (snow_on(w, i) == level) { count++; last = i; if (first < 0) first = i; }
+    bool range = count > 2 && last - first + 1 == count;
+    for (int i = first, shown = 0; i <= last && shown < 3; i++) {
+        if (snow_on(w, i) != level || (range && i != first && i != last)) continue;
+        char day[16];
+        struct tm t = local(w, w->day_time[i]);
+        strftime(day, sizeof(day), count == 1 ? "%A" : "%a", &t);
+        for (char *c = day; *c; c++) *c = (char)toupper((unsigned char)*c);
+        size_t used = strlen(out);
+        snprintf(out + used, size - used, "%s%s%s", !shown ? "" : range ? " TO " : ", ", i ? day : "TODAY",
+                 shown == 2 && count > 3 ? "..." : "");
+        shown++;
+    }
+    return level;
+}
+
+// The most serious alert, in capitals, with "+2" when there are more. False when there are none.
+static bool alert_text(char *out, size_t size, const weather_t *w, const alerts_t *home, const dashboard_info_t *info)
+{
+    float hottest = -INFINITY, windiest = -INFINITY;
+    for (int i = 0; i < w->hours; i++) {
+        if (!isnan(w->hour_temperature[i])) hottest = fmaxf(hottest, w->hour_temperature[i]);
+        if (!isnan(w->hour_gusts[i])) windiest = fmaxf(windiest, w->hour_gusts[i]);
+    }
+    char item[64] = "";
+    int count = home->count, best = -1;
+    for (int i = 0; i < home->count; i++) {
+        int rank = strstr(home->event[i], "Warning") ? 3 : strstr(home->event[i], "Watch") ? 2 : 1;
+        if (rank <= best) continue;
+        best = rank;
+        snprintf(item, sizeof(item), "%s", home->event[i]);
+    }
+    for (char *c = item; *c; c++) *c = (char)toupper((unsigned char)*c);
+    if (hot(hottest, info) && ++count == 1) snprintf(item, sizeof(item), "HEAT TO %.0f" DEG "F", (double)hottest);
+    if (gusty(windiest, info) && ++count == 1) snprintf(item, sizeof(item), "GUSTS TO %.0f MPH", (double)windiest);
+    if (count > 1) snprintf(out, size, "%s  +%d", item, count - 1);
+    else snprintf(out, size, "%s", item);
+    return count > 0;
+}
+
+// The sign at the top, for alerts and snow. Red, except when snow is only possible.
+static void sign(canvas_t *cv, const weather_t *w, const alerts_t *home, const dashboard_info_t *info)
+{
+    char alert[96], days[64], row[2][112];
+    bool warned = alert_text(alert, sizeof(alert), w, home, info), unknown = false;
+    snow_t snow = snow_days(w, days, sizeof(days));
+    if (!warned && info->location->alert_points[0] && !home->checked) {
+        snprintf(alert, sizeof(alert), "ALERTS UNAVAILABLE");
+        unknown = true;
+    }
+    if (!warned && !unknown && !snow) return;
+    const char *title = snow == SNOW_FORECAST ? "SNOW" : "CHANCE OF SNOW";
+    int rows = 2;
+    if (snow && (warned || unknown)) {
+        // Room for one line each. Snow in the forecast goes first.
+        snprintf(row[snow == SNOW_FORECAST ? 0 : 1], sizeof(row[0]), "%s %s", title, days);
+        snprintf(row[snow == SNOW_FORECAST ? 1 : 0], sizeof(row[0]), "%s", alert);
+    } else if (snow) {
+        snprintf(row[0], sizeof(row[0]), "%s", title);
+        snprintf(row[1], sizeof(row[1]), "%s", days);
+    } else {
+        snprintf(row[0], sizeof(row[0]), "%s", alert);
+        rows = 1;
+    }
+    enum { FLAKE = 17, PAD = 11, GAP = 10, RIGHT = 604 };  // The battery can start just after RIGHT.
+    int start = 20 + canvas_text_width(&font_b24, info->location->name) + 14;  // Stay off a long place name.
+    int side = snow ? PAD + 2 * FLAKE + GAP : PAD + 4, most = RIGHT - start - side - PAD, words = 0;
+    static const font_t *const sizes[] = {&font_b21, &font_b18, &font_b16, &font_b15, &font_b14, &font_b13, &font_r11};
+    enum { SIZES = sizeof(sizes) / sizeof(sizes[0]) };
+    const font_t *font[2];
+    for (int i = 0; i < rows; i++) {
+        int n = rows == 1 || (snow == SNOW_FORECAST && i == 0) ? 0 : 2;  // The first line of a red sign is biggest.
+        while (n < SIZES - 1 && canvas_text_width(sizes[n], row[i]) > most) n++;
+        font[i] = sizes[n];
+        int width = canvas_text_width(font[i], row[i]);
+        if (width > most) return;  // No room at all.
+        if (width > words) words = width;
+    }
+    int width = side + words + (snow ? PAD : PAD + 4), left = 480 - width / 2;
+    if (left + width > RIGHT) left = RIGHT - width;
+    if (left < start) left = start;
+    bool red = warned || snow == SNOW_FORECAST;
+    int ink = red ? INK_WHITE : INK_BLACK, middle = left + side + words / 2;
+    if (red) canvas_fill(cv, left, 7, left + width, 56, INK_RED);
+    else outline(cv, left, 7, left + width, 56, 2, INK_BLACK);
+    if (snow) snowflake(cv, left + PAD + FLAKE, 32, FLAKE, red ? 3 : 2, ink);
+    for (int i = 0; i < rows; i++) {
+        int center = rows == 1 ? 32 : i ? 43 : 20;
+        canvas_text(cv, middle, center - font[i]->ascent * 5 / 8, row[i], font[i], ink, ALIGN_CENTER);
+    }
+}
+
+static void header(canvas_t *cv, const weather_t *w, const alerts_t *home, time_t now, const dashboard_info_t *info)
 {
     char text[128], clock[16], date[16];
     canvas_text(cv, 20, 12, info->location->name, &font_b24, INK_BLACK, ALIGN_LEFT);
-    battery(cv, info->supply_mv);
     if (!w) {
+        battery(cv, 940, info->supply_mv);
         canvas_text(cv, 20, 42, info->location->detail, &font_r12, INK_BLACK, ALIGN_LEFT);
         rule(cv, 63);
         return;
     }
-    struct tm rise = local(w, w->sunrise[0]), set = local(w, w->sunset[0]);
-    char a[16], b[16];
-    clock_text(a, sizeof(a), &rise);
-    clock_text(b, sizeof(b), &set);
-    snprintf(text, sizeof(text), "%s  " BULLET "  Sunrise %s  " BULLET "  Sunset %s", info->location->detail, a, b);
-    canvas_text(cv, 20, 42, text, &font_r12, INK_BLACK, ALIGN_LEFT);
+    canvas_text(cv, 20, 42, info->location->detail, &font_r12, INK_BLACK, ALIGN_LEFT);
+    sign(cv, w, home, info);
     struct tm t = local(w, now);
     strftime(text, sizeof(text), "%A, %B %d", &t);
     canvas_text(cv, 940, 12, text, &font_b21, INK_BLACK, ALIGN_RIGHT);
@@ -279,6 +425,7 @@ static void header(canvas_t *cv, const weather_t *w, time_t now, const dashboard
     strftime(date, sizeof(date), "%b %d", &t);
     snprintf(text, sizeof(text), "Updated %s %s %s", date, clock, weather_zone(w));
     canvas_text(cv, 940, 38, text, &font_r14, INK_BLACK, ALIGN_RIGHT);
+    battery(cv, 940 - canvas_text_width(&font_r14, text) - 14, info->supply_mv);
     rule(cv, 63);
 }
 
@@ -340,94 +487,63 @@ static void status_box(canvas_t *cv, const status_t *status, const weather_t *w,
     canvas_text(cv, 34, ROAD_TOP + 74, text, &font_r12, ink, ALIGN_LEFT);
 }
 
-static bool hot(float temperature, const dashboard_info_t *info)
+// Hourly temperature, and rain or snow only for the hours that may have some.
+static void next_24_hours(canvas_t *cv, const weather_t *w, const dashboard_info_t *info)
 {
-    return !isnan(temperature) && temperature >= info->location->heat_f;
-}
-
-static bool gusty(float gusts, const dashboard_info_t *info)
-{
-    return info->location->gust_mph > 0 && !isnan(gusts) && gusts >= info->location->gust_mph;
-}
-
-// Red line beside the heading: NWS alerts for home, plus heat and gusts in the forecast.
-static void alert_line(canvas_t *cv, int y, const weather_t *w, const alerts_t *home, const dashboard_info_t *info)
-{
-    char line[200] = "", item[64];
-    float hottest = -INFINITY, windiest = -INFINITY;
-    for (int i = 0; i < w->hours; i++) {
-        if (!isnan(w->hour_temperature[i])) hottest = fmaxf(hottest, w->hour_temperature[i]);
-        if (!isnan(w->hour_gusts[i])) windiest = fmaxf(windiest, w->hour_gusts[i]);
-    }
-    for (int i = 0; i < home->count + 2; i++) {
-        if (i < home->count) {
-            snprintf(item, sizeof(item), "%s", home->event[i]);
-            for (char *c = item; *c; c++) *c = (char)toupper((unsigned char)*c);
-        } else if (i == home->count && hot(hottest, info)) {
-            snprintf(item, sizeof(item), "HEAT TO %.0f" DEG "F", (double)hottest);
-        } else if (i == home->count + 1 && gusty(windiest, info)) {
-            snprintf(item, sizeof(item), "GUSTS TO %.0f MPH", (double)windiest);
-        } else {
-            continue;
-        }
-        char next[sizeof(line) + sizeof(item) + 8];
-        snprintf(next, sizeof(next), "%s%s%s", line, line[0] ? "  " BULLET "  " : "", item);
-        if (strlen(next) >= sizeof(line)) break;
-        if (canvas_text_width(&font_b15, next) > 680) break;  // Keep clear of the heading.
-        strcpy(line, next);
-    }
-    if (line[0]) canvas_text(cv, 940, y, line, &font_b15, INK_RED, ALIGN_RIGHT);
-    else if (info->location->alert_points[0] && !home->checked)
-        canvas_text(cv, 940, y + 2, "NWS alerts unavailable", &font_r12, INK_BLACK, ALIGN_RIGHT);
-}
-
-static void next_24_hours(canvas_t *cv, const weather_t *w, const alerts_t *home, const dashboard_info_t *info)
-{
-    enum { TOP = 73 };
-    char text[32];
-    canvas_text(cv, 20, TOP, "NEXT 24 HOURS", &font_b18, INK_BLACK, ALIGN_LEFT);
-    alert_line(cv, TOP + 2, w, home, info);
+    enum { TOP = 74, CURVE = 126, CURVE_HEIGHT = 48, RAIN = 196 };
+    char text[48];
     snprintf(text, sizeof(text), "Hour %s", weather_zone(w));
-    canvas_text(cv, 20, TOP + 29, text, &font_b13, INK_BLACK, ALIGN_LEFT);
-    canvas_text(cv, 20, TOP + 78, "Temp " DEG "F", &font_b13, INK_BLACK, ALIGN_LEFT);
-    canvas_text(cv, 20, TOP + 121, "Precip %", &font_b13, INK_BLACK, ALIGN_LEFT);
-    canvas_text(cv, 20, TOP + 142, "Precip in", &font_b13, INK_BLACK, ALIGN_LEFT);
-    canvas_line(cv, 104, TOP + 27, 104, TOP + 159, 1, INK_BLACK);
+    canvas_text(cv, 20, TOP, text, &font_b13, INK_BLACK, ALIGN_LEFT);
+    canvas_text(cv, 20, CURVE + 12, "Temp " DEG "F", &font_b13, INK_BLACK, ALIGN_LEFT);
+    canvas_line(cv, 104, TOP - 2, 104, 233, 1, INK_BLACK);
     float lo = INFINITY, hi = -INFINITY;
-    for (int i = 0; i < w->hours; i++)
+    bool known = false, wet = false;
+    for (int i = 0; i < w->hours; i++) {
         if (!isnan(w->hour_temperature[i])) {
             lo = fminf(lo, w->hour_temperature[i]);
             hi = fmaxf(hi, w->hour_temperature[i]);
         }
+        if (!isnan(w->hour_probability[i]) || !isnan(w->hour_precipitation[i])) known = true;
+        if (w->hour_probability[i] >= 10 || w->hour_precipitation[i] >= 0.005f) wet = true;  // False for NAN.
+    }
     if (lo > hi) { lo = 0; hi = 1; }
     float span = fmaxf(hi - lo, 10), column = 828.0f / 24;
+    if (wet) {
+        canvas_text(cv, 20, RAIN, "Precip %", &font_b13, INK_BLACK, ALIGN_LEFT);
+        canvas_text(cv, 20, RAIN + 20, "Inches", &font_b13, INK_BLACK, ALIGN_LEFT);
+    } else {
+        canvas_text(cv, 526, RAIN + 14, known ? "No rain or snow expected in the next 24 hours" : "Rain and snow forecast unavailable",
+                    &font_r14, INK_BLACK, ALIGN_CENTER);
+    }
     int px = -1, py = 0;
     for (int i = 0; i < w->hours; i++) {
         int x = (int)lroundf(112 + column * (i + 0.5f));
         struct tm t = local(w, w->hour_time[i]);
         hour_text(text, sizeof(text), &t);
-        canvas_text(cv, x, TOP + 29, text, &font_b14, INK_BLACK, ALIGN_CENTER);
+        canvas_text(cv, x, TOP, text, &font_b14, INK_BLACK, ALIGN_CENTER);
         float temperature = w->hour_temperature[i];
         if (!isnan(temperature)) {
-            int y = (int)lroundf(TOP + 105 - (temperature - lo) / span * 25);
+            int y = (int)lroundf(CURVE + CURVE_HEIGHT - (temperature - lo) / span * CURVE_HEIGHT);
             if (px >= 0) canvas_line(cv, px, py, x, y, 2, INK_BLACK);
             canvas_disc(cv, x, y, 2, INK_BLACK);
             value(text, sizeof(text), temperature, "", 0);
-            canvas_text(cv, x, y - 22, text, &font_b15, hot(temperature, info) ? INK_RED : INK_BLACK, ALIGN_CENTER);
+            canvas_text(cv, x, y - 23, text, &font_b16, hot(temperature, info) ? INK_RED : INK_BLACK, ALIGN_CENTER);
             px = x;
             py = y;
         } else {
             px = -1;
-            canvas_text(cv, x, TOP + 70, "--", &font_r14, INK_BLACK, ALIGN_CENTER);
+            canvas_text(cv, x, CURVE + 12, "--", &font_r14, INK_BLACK, ALIGN_CENTER);
         }
-        float probability = w->hour_probability[i];
-        value(text, sizeof(text), probability, "%", 0);
-        canvas_text(cv, x, TOP + 121, text, &font_r12,
-                    !isnan(probability) && probability >= 40 ? INK_RED : INK_BLACK, ALIGN_CENTER);
-        value(text, sizeof(text), w->hour_precipitation[i], "", 2);
-        canvas_text(cv, x, TOP + 142, text, &font_r13, INK_BLACK, ALIGN_CENTER);
+        float chance = w->hour_probability[i], inches = w->hour_precipitation[i];
+        if (!(chance >= 10 || inches >= 0.005f)) continue;
+        value(text, sizeof(text), chance, "%", 0);
+        canvas_text(cv, x, RAIN, text, &font_r13, chance >= 40 ? INK_RED : INK_BLACK, ALIGN_CENTER);
+        if (!(inches >= 0.005f)) continue;
+        bool heavy = heavy_hour(inches);
+        value(text, sizeof(text), inches, "", 2);
+        canvas_text(cv, x, RAIN + 20, text, heavy ? &font_b13 : &font_r13, heavy ? INK_RED : INK_BLACK, ALIGN_CENTER);
     }
-    rule(cv, TOP + 166);
+    rule(cv, 239);
 }
 
 static void next_7_days(canvas_t *cv, const weather_t *w, const dashboard_info_t *info)
@@ -436,26 +552,51 @@ static void next_7_days(canvas_t *cv, const weather_t *w, const dashboard_info_t
     char text[48], a[16], b[16];
     canvas_text(cv, 20, TOP, "TODAY + NEXT 6 DAYS", &font_b18, INK_BLACK, ALIGN_LEFT);
     canvas_text(cv, 940, TOP + 3, "HIGH / LOW " DEG "F   " BULLET "   MAX HOURLY PRECIP %   " BULLET
-                "   TOTAL INCHES   " BULLET "   RED = HEAT, SNOW OR WIND", &font_r12, INK_BLACK, ALIGN_RIGHT);
+                "   TOTAL INCHES   " BULLET "   RED = HEAT, SNOW, HEAVY RAIN OR WIND", &font_r12, INK_BLACK, ALIGN_RIGHT);
+    // Today gets a wide column, with its sunrise and sunset; the other six share the rest.
+    enum { TODAY = 316, TODAY_MIDDLE = 120, SUN = 226 };
+    float column = (920.0f - TODAY) / (WEATHER_DAYS - 1);
     for (int i = 0; i < WEATHER_DAYS; i++) {
-        int x = (int)lroundf(20 + i * 920.0f / 7), cx = (int)lroundf(20 + i * 920.0f / 7 + 920.0f / 14);
-        if (i) canvas_line(cv, x, TOP + 32, x, TOP + 126, 1, INK_BLACK);
+        float left = i ? 20 + TODAY + (i - 1) * column : 20;
+        int cx = i ? (int)lroundf(left + column / 2) : TODAY_MIDDLE;
+        if (i) canvas_line(cv, (int)lroundf(left), TOP + 32, (int)lroundf(left), TOP + 126, 1, INK_BLACK);
         struct tm t = local(w, w->day_time[i]);
         if (i == 0) snprintf(text, sizeof(text), "Today");
         else strftime(text, sizeof(text), "%a %d", &t);
-        canvas_text(cv, cx, TOP + 32, text, &font_b17, INK_BLACK, ALIGN_CENTER);
+        snow_t level = snow_on(w, i);
+        int shift = level ? 9 : 0;  // Keeps the snowflake and the name centered together.
+        if (level) snowflake(cv, cx + shift - canvas_text_width(&font_b17, text) / 2 - 13, TOP + 42, 9, 2,
+                             level == SNOW_FORECAST ? INK_RED : INK_BLACK);
+        canvas_text(cv, cx + shift, TOP + 32, text, &font_b17, INK_BLACK, ALIGN_CENTER);
+
         value(a, sizeof(a), w->day_high[i], DEG, 0);
         value(b, sizeof(b), w->day_low[i], DEG, 0);
         snprintf(text, sizeof(text), "%s / %s", a, b);
-        canvas_text(cv, cx, TOP + 59, text, &font_b23, hot(w->day_high[i], info) ? INK_RED : INK_BLACK, ALIGN_CENTER);
+        const font_t *font = !i ? &font_b34 : canvas_text_width(&font_b18, text) <= column - 8 ? &font_b18 : &font_b16;
+        canvas_text(cv, cx, TOP + (i ? 61 : 54), text, font, hot(w->day_high[i], info) ? INK_RED : INK_BLACK, ALIGN_CENTER);
+
         value(a, sizeof(a), w->day_probability[i], "%", 0);
-        bool snow = !isnan(w->day_snow[i]) && w->day_snow[i] >= 0.1f, windy = gusty(w->day_gusts[i], info);
+        bool snow = level == SNOW_FORECAST, rain = heavy_day(w, i), windy = gusty(w->day_gusts[i], info);
         if (snow) value(b, sizeof(b), w->day_snow[i], "\" snow", 1);
+        else if (rain) value(b, sizeof(b), w->day_precipitation[i], "\" rain", 1);
         else if (windy) snprintf(b, sizeof(b), "gust %.0f", (double)w->day_gusts[i]);
         else value(b, sizeof(b), w->day_precipitation[i], "\"", 2);
-        snprintf(text, sizeof(text), "%s  %s", a, b);
-        canvas_text(cv, cx, TOP + 96, text, snow || windy ? &font_r15 : &font_r17, snow || windy ? INK_RED : INK_BLACK,
-                    ALIGN_CENTER);
+        int ink = snow || rain || windy ? INK_RED : INK_BLACK;
+        if (i) {
+            canvas_text(cv, cx, TOP + 88, a, &font_r15, ink, ALIGN_CENTER);
+            canvas_text(cv, cx, TOP + 107, b, &font_r15, ink, ALIGN_CENTER);
+        } else {
+            snprintf(text, sizeof(text), "%s  %s", a, b);
+            canvas_text(cv, cx, TOP + 101, text, &font_r17, ink, ALIGN_CENTER);
+        }
+    }
+    const struct { const char *name; time_t at; int y; } sun[] = {{"Sunrise", w->sunrise[0], TOP + 34},
+                                                                {"Sunset", w->sunset[0], TOP + 80}};
+    for (int i = 0; i < 2; i++) {
+        struct tm t = local(w, sun[i].at);
+        clock_text(text, sizeof(text), &t);
+        canvas_text(cv, SUN, sun[i].y, sun[i].name, &font_r14, INK_BLACK, ALIGN_LEFT);
+        canvas_text(cv, SUN, sun[i].y + 16, text, &font_b21, INK_BLACK, ALIGN_LEFT);
     }
     rule(cv, TOP + 138);
 }
@@ -577,8 +718,8 @@ void render_dashboard(canvas_t *cv, const weather_t *w, const status_t *status, 
                       const dashboard_info_t *info)
 {
     canvas_clear(cv);
-    header(cv, w, now, info);
-    next_24_hours(cv, w, &alerts[0], info);
+    header(cv, w, alerts, now, info);
+    next_24_hours(cv, w, info);
     next_7_days(cv, w, info);
     regional(cv, w, alerts + 1, info);
     moon_panel(cv, w, now);
@@ -590,7 +731,7 @@ void render_message(canvas_t *cv, const char *title, const char *line1, const ch
                     const dashboard_info_t *info)
 {
     canvas_clear(cv);
-    header(cv, NULL, 0, info);
+    header(cv, NULL, NULL, 0, info);
     canvas_text(cv, 480, 260, title, &font_b24, INK_RED, ALIGN_CENTER);
     if (line1) canvas_text(cv, 480, 310, line1, &font_r18, INK_BLACK, ALIGN_CENTER);
     if (line2) canvas_text(cv, 480, 340, line2, &font_r18, INK_BLACK, ALIGN_CENTER);

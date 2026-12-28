@@ -4,7 +4,10 @@
 Glyphs are rendered the same way the server renders text (Pillow, no antialiasing),
 so the badge output matches the server's look. Writes main/fonts.c and main/fonts.h.
 
-Usage: gen_fonts.py DejaVuSans.ttf DejaVuSans-Bold.ttf
+Needs Pillow. The fonts are DejaVu 2.37, from
+https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37
+
+Usage, from firmware/tools: gen_fonts.py fonts/DejaVuSans.ttf fonts/DejaVuSans-Bold.ttf
 """
 import sys
 from pathlib import Path
@@ -12,7 +15,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 REGULAR = [11, 12, 13, 14, 15, 17, 18]
-BOLD = [13, 14, 15, 16, 17, 18, 21, 23, 24]
+BOLD = [13, 14, 15, 16, 17, 18, 21, 23, 24, 34]
 # ASCII plus three symbols, stored at codes 127-129 so C strings stay single-byte.
 EXTRA = {127: '°', 128: '•', 129: '—'}
 CODES = list(range(32, 127)) + sorted(EXTRA)

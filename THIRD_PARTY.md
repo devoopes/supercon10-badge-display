@@ -33,9 +33,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Fonts (`firmware/main/fonts.c`)
+## Fonts (`firmware/main/fonts.c`, `firmware/tools/fonts/`)
 
-Bitmaps drawn from DejaVu Sans, under the Bitstream Vera and Arev licenses:
+DejaVu Sans, and bitmaps drawn from it, under the Bitstream Vera and Arev licenses:
 https://dejavu-fonts.github.io/License.html
 
 ## Moon phases (`firmware/main/moon.c`, and the weather page's copy)
