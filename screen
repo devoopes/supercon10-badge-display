@@ -5,6 +5,7 @@
 #   ./screen all         Every place
 #
 # Options:
+#   -l LAYOUT   Draw with this layout: classic (the default) or ridge
 #   -o FILE     Write the PNG here (one place only). Default: screens/<name>.png
 #   -n          Don't open the PNG afterwards
 #   -k          Keep the downloaded data in screens/data-<name>/ (to re-render or debug)
@@ -18,12 +19,13 @@ HOST="$ROOT/firmware/host"
 OUT_DIR="$ROOT/screens"
 AGENT="BillboardWeather/1.0 (personal e-paper display)"
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-output="" open_png=1 keep=0 targets=()
+layout=classic output="" open_png=1 keep=0 targets=()
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) [ $# -ge 2 ] || usage 2; output="$2"; shift 2 ;;
+        -l) [ $# -ge 2 ] || usage 2; layout="$2"; shift 2 ;;
         -n) open_png=0; shift ;;
         -k) keep=1; shift ;;
         -h|--help) usage ;;
@@ -71,10 +73,13 @@ for target in "${targets[@]}"; do
         alerts+=("$file")
     done
 
+    # Like the badge: without it, air quality shows as "--".
+    fetch "${urls[6]}" "$data/air.json" || : > "$data/air.json"
+
     png="${output:-$OUT_DIR/$name.png}"
     mkdir -p "$(dirname "$png")"
     # 5000 mV = on USB, which keeps the battery reading out of the way.
-    "$HOST/preview" "$target" "$data/forecast.json" "$data/status" "$data/screen.ppm" "$(date +%s)" 5000 \
+    "$HOST/preview" --layout "$layout" --air "$data/air.json" "$target" "$data/forecast.json" "$data/status" "$data/screen.ppm" "$(date +%s)" 5000 \
         1 1 ${alerts[@]+"${alerts[@]}"} | sed 's/^/   /'
     sips -s format png "$data/screen.ppm" --out "$png" >/dev/null 2>&1 \
         || magick "$data/screen.ppm" "$png"

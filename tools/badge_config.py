@@ -8,6 +8,7 @@ import json, os, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LAYOUTS = sorted(f.stem for f in (ROOT / "firmware/layouts").glob("*.c"))
 IDF_PYTHON = Path.home() / ".espressif/python_env/idf5.5_py3.12_env/bin/python"
 sys.path.insert(0, str(ROOT / "relay"))
 sys.dont_write_bytecode = True
@@ -176,14 +177,16 @@ def check(data):
     for name, item in data["badges"].items():
         where = f"badges, {name}"
         need(re.fullmatch(r"[a-z0-9-]{1,15}", str(name)), where, "names are up to 15 lowercase letters, digits and dashes")
-        fields(item, where, ["screens", "wifi"], ["start", "relay", "relay_address", "test_sleep_seconds"])
+        fields(item, where, ["screens", "wifi"], ["start", "layout", "relay", "relay_address", "test_sleep_seconds"])
         screens = names(item["screens"], f"{where}, screens", places, "place")
         need(len(screens) <= MAX_SCREENS, where, f"a badge can have up to {MAX_SCREENS} screens")
         start = item.get("start", screens[0])
         need(start in screens, where, f"start is {start!r}, which isn't one of its screens")
+        layout = item.get("layout", "classic")
+        need(layout in LAYOUTS, where, f"no layout called {layout!r}; the choices are {', '.join(LAYOUTS)}")
         address = str(item.get("relay_address", ""))
         need(re.fullmatch(r"[0-9.]*(:\d+)?", address) and len(address) < 32, where, "relay_address should look like 192.0.2.1:3139")
-        badges[name] = {"screens": screens, "start": start, "wifi": names(item["wifi"], f"{where}, wifi", wifi, "network"),
+        badges[name] = {"screens": screens, "start": start, "layout": layout, "wifi": names(item["wifi"], f"{where}, wifi", wifi, "network"),
                         "relay": item.get("relay"), "relay_address": address,
                         "test_sleep_seconds": number(item.get("test_sleep_seconds", 0), where, 0, 86400)}
     for name, item in (data.get("relays") or {}).items():
@@ -263,8 +266,9 @@ def write_badge(config, name, folder):
     badge = config["badges"][name]
     networks = ", ".join(f"{{{c(config['wifi'][n]['ssid'])}, {c(config['wifi'][n]['password'])}}}" for n in badge["wifi"])
     write(folder / "places.c", places_c(config, badge["screens"]))
-    write(folder / "badge_config.h", NOTE + "#pragma once\n#include \"location.h\"\n"
+    write(folder / "badge_config.h", NOTE + "#pragma once\n#include \"layout.h\"\n"
           + "extern const location_t " + ", ".join(map(symbol, badge["screens"])) + ";\n"
+          f"extern const layout_t layout_{badge['layout']};\n#define BADGE_LAYOUT layout_{badge['layout']}\n"
           f"#define BADGE_PLACES {{{', '.join('&' + symbol(s) for s in badge['screens'])}}}\n"
           f"#define DEFAULT_SCREEN {badge['screens'].index(badge['start']) + 1}\n"
           f"#define WIFI_NETWORKS {{{networks}}}\n#define NTP_SERVER {c(config['ntp_server'])}\n"
@@ -273,8 +277,11 @@ def write_badge(config, name, folder):
 
 def write_preview(config, folder):
     write(folder / "places.c", places_c(config, config["places"]))
-    write(folder / "places.h", NOTE + "#pragma once\n#include \"location.h\"\n"
+    write(folder / "places.h", NOTE + "#pragma once\n#include \"layout.h\"\n"
           + "extern const location_t " + ", ".join(map(symbol, config["places"])) + ";\n"
+          "extern const layout_t " + ", ".join("layout_" + n for n in LAYOUTS) + ";\n"
+          "static const struct { const char *name; const layout_t *layout; } layout_names[] = {"
+          + ", ".join(f"{{{c(n)}, &layout_{n}}}" for n in LAYOUTS) + "};\n"
           "static const struct { const char *name; const location_t *location; } place_names[] = {\n"
           + "".join(f"    {{{c(n)}, &{symbol(name)}}},\n" for name, p in config["places"].items() for n in [name, *p["aliases"]])
           + "};\n")
@@ -297,7 +304,7 @@ def web_places(config, relay=None):
 
 def summary(config, badge):
     b = config["badges"][badge]
-    lines = [f"{badge}: Wi-Fi {', '.join(b['wifi'])}; relay {b['relay'] or 'none'}"]
+    lines = [f"{badge}: Wi-Fi {', '.join(b['wifi'])}; relay {b['relay'] or 'none'}; {b['layout']} layout"]
     for i, name in enumerate(b["screens"], 1):
         p, s = config["places"][name], config["places"][name]["status"]
         options = "; ".join(f"{k} {', '.join(v) if isinstance(v, list) else v}" for k, v in s["options"].items() if k != "landmarks")

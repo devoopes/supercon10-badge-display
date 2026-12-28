@@ -67,6 +67,16 @@ static bool parse_home(const cJSON *root, weather_t *out)
     int hours = cJSON_GetArraySize(hour_times), days = WEATHER_DAYS;
     if (hours != WEATHER_HOURS || cJSON_GetArraySize(day_times) != days) return false;
     out->hours = hours;
+    // Humidity and wind direction are extras: without them, the rest still counts.
+    float humidity[WEATHER_HOURS];
+    out->humidity_low = out->humidity_high = NAN;
+    if (floats(hourly, "relative_humidity_2m", hours, humidity))
+        for (int i = 0; i < hours; i++) {
+            out->humidity_low = fminf(out->humidity_low, humidity[i]);  // Both ignore NAN.
+            out->humidity_high = fmaxf(out->humidity_high, humidity[i]);
+        }
+    out->wind_direction = daily_first(daily, "wind_direction_10m_dominant");
+    out->air_quality = NAN;
     return times(hourly, "time", hours, out->hour_time) &&
            floats(hourly, "temperature_2m", hours, out->hour_temperature) &&
            floats(hourly, "precipitation_probability", hours, out->hour_probability) &&
@@ -104,6 +114,25 @@ bool weather_parse(const char *json, weather_t *out)
     }
     cJSON_Delete(root);
     return ok;
+}
+
+float air_parse(const char *json)
+{
+    cJSON *root = cJSON_Parse(json);
+    const cJSON *values = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "hourly"), "us_aqi");
+    float worst = NAN;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, values) worst = fmaxf(worst, number(item));  // fmaxf ignores NAN.
+    cJSON_Delete(root);
+    return worst;
+}
+
+// The US EPA's names, shortened to fit.
+const char *air_description(float index)
+{
+    if (isnan(index)) return "";
+    return index <= 50 ? "Good" : index <= 100 ? "Moderate" : index <= 150 ? "Sensitive" : index <= 200 ? "Unhealthy"
+        : index <= 300 ? "Very bad" : "Hazardous";
 }
 
 const char *weather_description(int code)

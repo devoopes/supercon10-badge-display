@@ -432,7 +432,7 @@ Python, and checks that they agree. Run it after changing a source.
 
 | Data | Source |
 | --- | --- |
-| Forecasts | [Open-Meteo](https://open-meteo.com) (CC BY 4.0) |
+| Forecasts and air quality | [Open-Meteo](https://open-meteo.com) (CC BY 4.0) |
 | Weather alerts | National Weather Service, `api.weather.gov` |
 | California highways | Caltrans highway conditions, `roads.dot.ca.gov` |
 | LA Metro rail | LA Metro alerts JSON behind metro.net's alerts page (undocumented) |

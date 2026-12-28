@@ -143,6 +143,7 @@ const source_t source_nevada_dot = {
     "Nevada DOT",                    // "... report as of 8:15 AM", if you fill in out->as_of
     "Nevada road information",       // Small print if you don't
     parse,
+    SOURCE_ROAD,                     // Or SOURCE_TRAIN: the picture beside it
 };
 ```
 
@@ -190,12 +191,23 @@ Add a commented example to `config.example.yaml`, your source to the README's li
 data sources table. Then look at it on a screen: add a place that uses it to your own config and run
 `./screen <place>`.
 
+## Add a layout
+
+A layout is one file in `firmware/layouts/` that draws a whole screen. Nothing else needs changing:
+
+1. Copy `classic.c` to `firmware/layouts/<name>.c` and rename `layout_classic` at the bottom to `layout_<name>`.
+2. Change what it draws. [`layout.h`](firmware/layouts/layout.h) lists the shared pieces: icons, text, and the rules
+   for what turns red. Use those rules, so every layout warns about the same things.
+3. Look at it with `./screen -l <name> all`. Try a stormy day, a calm one, and missing data too.
+4. Choose it with `layout: <name>` under a badge in `config.yaml`.
+
 ## Change something else
 
 | To change | Look in |
 | --- | --- |
 | What config.yaml accepts | `tools/badge_config.py`, and explain it in `config.example.yaml` |
-| How screens look | `firmware/main/render.c`, then `./screen all` |
+| How screens look | `firmware/layouts/`: one file per layout. Then `./screen -l <layout> all` |
+| Icons, text and the red rules, shared by all layouts | `firmware/main/render.c` |
 | The weather page | `relay/page.html` (layout), `relay/website.py` (data) |
 | The e-paper panel | `firmware/main/panel.c`. Needs testing on a real badge; say which panel type |
 | Updates over Wi-Fi | `relay/relay.py`, `firmware/main/update.c`, `push-update`. A mistake here can cut off a badge that nobody can reach by cable, so test a good update *and* a bad one (`--fail`) |

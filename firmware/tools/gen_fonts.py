@@ -16,6 +16,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 REGULAR = [11, 12, 13, 14, 15, 17, 18]
 BOLD = [13, 14, 15, 16, 17, 18, 21, 23, 24, 34]
+# Huge sizes for temperatures: only digits, minus, "/" and degrees, to save space.
+DISPLAY = [48, 72, 104]
+DISPLAY_CODES = {ord(c) for c in '0123456789-/ '} | {127}
 # ASCII plus three symbols, stored at codes 127-129 so C strings stay single-byte.
 EXTRA = {127: '°', 128: '•', 129: '—'}
 CODES = list(range(32, 127)) + sorted(EXTRA)
@@ -29,6 +32,9 @@ def rasterize(path, size):
         char = EXTRA.get(code, chr(code))
         left, top, right, bottom = font.getbbox(char, anchor='la')
         width, height = max(0, right - left), max(0, bottom - top)
+        if size in DISPLAY and code not in DISPLAY_CODES:
+            glyphs.append((0, 0, 0, 0, 0, len(bits)))
+            continue
         offset = len(bits)
         if width and height:
             image = Image.new('1', (width, height), 0)
@@ -61,7 +67,7 @@ def main():
               f'#define FONT_FIRST {CODES[0]}', f'#define FONT_LAST {CODES[-1]}',
               '#define DEG "\\x7f"', '#define BULLET "\\x80"', '#define DASH "\\x81"', '']
     total = 0
-    for prefix, path, sizes in (('r', regular, REGULAR), ('b', bold, BOLD)):
+    for prefix, path, sizes in (('r', regular, REGULAR), ('b', bold, BOLD + DISPLAY)):
         for size in sizes:
             name = f'font_{prefix}{size}'
             ascent, descent, glyphs, bits = rasterize(path, size)
@@ -79,7 +85,7 @@ def main():
             header.append(f'extern const font_t {name};')
     (here / 'fonts.c').write_text('\n'.join(source) + '\n')
     (here / 'fonts.h').write_text('\n'.join(header) + '\n')
-    print(f'{len(REGULAR) + len(BOLD)} fonts, about {total // 1024} KB of glyph data')
+    print(f'{len(REGULAR) + len(BOLD) + len(DISPLAY)} fonts, about {total // 1024} KB of glyph data')
 
 
 if __name__ == '__main__':

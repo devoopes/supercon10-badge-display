@@ -1,8 +1,10 @@
 # Every road and train source in sources/ is built in; CONTRIBUTING.md explains how to add one.
 file(GLOB sources ${CMAKE_CURRENT_LIST_DIR}/../sources/*.c)
+# And every layout in layouts/. The linker leaves out the ones this badge does not use.
+file(GLOB layouts ${CMAKE_CURRENT_LIST_DIR}/../layouts/*.c)
 idf_component_register(SRCS "main.c" "panel.c" "render.c" "alerts.c" "battery_log.c" "update.c" "weather.c"
-                            "moon.c" "meteors.c" "fonts.c" ${sources} ${BADGE_FILES}/places.c
-                       INCLUDE_DIRS "." "../sources" ${BADGE_FILES}
+                            "moon.c" "meteors.c" "fonts.c" ${sources} ${layouts} ${BADGE_FILES}/places.c
+                       INCLUDE_DIRS "." "../sources" "../layouts" ${BADGE_FILES}
                        REQUIRES esp_wifi esp_event esp_netif esp_http_client nvs_flash json
                                 mbedtls esp_timer driver esp_adc app_update esp_app_format lwip)
 # Who this badge is and its update key; ./push-update writes the header and passes this.

@@ -5,6 +5,7 @@
 //                                  one per line, exactly as the badge builds them. Used by ../../screen.
 //        preview list              prints each place's name
 // Places come from config.yaml, by their name or an alias.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,10 +49,25 @@ int main(int argc, char **argv)
             if (loc->alert_points[i]) printf(ALERTS_HOST ALERTS_PATH_FORMAT "\n", loc->alert_points[i]);
             else printf("-\n");
         }
+        int latitude = (int)strcspn(loc->latitudes, ","), longitude = (int)strcspn(loc->longitudes, ",");
+        printf("https://air-quality-api.open-meteo.com" AIR_PATH_FORMAT "\n", latitude, loc->latitudes, longitude,
+               loc->longitudes);
         return 0;
     }
-    if (argc < 5) {
-        fprintf(stderr, "usage: %s <location> forecast.json status out.ppm [time] [mv] [screen screens] "
+    const layout_t *layout = layout_names[0].layout;
+    float air = NAN;
+    while (argc > 2 && !strncmp(argv[1], "--", 2)) {
+        if (!strcmp(argv[1], "--air")) air = air_parse(slurp(argv[2]));
+        else if (!strcmp(argv[1], "--layout")) {
+            layout = NULL;
+            for (unsigned i = 0; i < sizeof(layout_names) / sizeof(layout_names[0]); i++)
+                if (!strcmp(layout_names[i].name, argv[2])) layout = layout_names[i].layout;
+        }
+        argc -= 2;
+        argv += 2;
+    }
+    if (argc < 5 || !layout) {
+        fprintf(stderr, "usage: %s [--layout NAME] [--air air.json] <location> forecast.json status out.ppm [time] [mv] [screen screens] "
                         "[alerts x4]\n", argv[0]);
         return 2;
     }
@@ -62,7 +78,8 @@ int main(int argc, char **argv)
     status_t status;
     source_read(loc->source, slurp(argv[3]), loc->options, now, &status);
     dashboard_info_t info = {loc, argc > 6 ? atoi(argv[6]) : -1, argc > 7 ? atoi(argv[7]) : 1,
-                             argc > 8 ? atoi(argv[8]) : 1};
+                             argc > 8 ? atoi(argv[8]) : 1, layout};
+    weather.air_quality = air;
     alerts_t alerts[1 + WEATHER_REGIONS] = {0};
     for (int i = 0; i < 1 + WEATHER_REGIONS && argc > 9 + i; i++) alerts_parse(slurp(argv[9 + i]), &alerts[i]);
     static uint8_t black[CANVAS_PLANE_BYTES], red[CANVAS_PLANE_BYTES];

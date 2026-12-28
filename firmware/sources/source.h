@@ -17,6 +17,7 @@ typedef struct {
     // If the reply isn't what you expect, just return: the badge then shows "status unavailable"
     // in red with the phone number. Never let an unexpected page look like "all clear".
     void (*parse)(char *reply, const option_t *options, time_t now, status_t *out);
+    enum { SOURCE_ROAD, SOURCE_TRAIN } kind;  // Which picture goes beside it
 } source_t;
 
 // Runs a source's parse(). reply is NULL if the download failed.

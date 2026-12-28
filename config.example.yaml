@@ -72,6 +72,7 @@ badges:
   kitchen:
     screens: [santa-monica, tahoe, loop]   # Up to 4, in button order (B = next)
     start: santa-monica               # Optional: shown until someone presses a button
+    layout: ridge                     # Optional: classic (the default) or ridge. See firmware/layouts/
     wifi: [house, cabin]              # Tried in this order
     relay: house                      # Optional: which relay sends it updates over Wi-Fi
   desk:

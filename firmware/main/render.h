@@ -20,10 +20,13 @@ typedef struct {
     uint8_t *black, *red;
 } canvas_t;
 
+typedef struct layout layout_t;  // See layouts/layout.h
+
 typedef struct {
     const location_t *location;
     int supply_mv;          // Regulator input; -1 when unknown.
     int screen, screens;    // Which screen this is, for the footer (1-based), and how many.
+    const layout_t *layout;
 } dashboard_info_t;
 
 void canvas_clear(canvas_t *);
