@@ -49,9 +49,9 @@ def parse(text, options, now):
     if any(e["stopped"] for e in major):
         return result("severe", "no service on part of the line", texts)
     if any(e["here"] for e in major):
-        return result("alert", f"service change at {station}", texts)
+        return result("minor", f"service change at {station}", texts)  # Trains still run: black.
     if major:
-        return result("alert", f"{len(major)} service disruption{'' if len(major) == 1 else 's'} on the line", texts)
+        return result("minor", f"{len(major)} service disruption{'' if len(major) == 1 else 's'} on the line", texts)
     if entries:
         return result("minor", "no major disruptions", texts)
     return result("clear", "no disruptions reported", ["No service alerts on this line now or in the next 48 hours."])

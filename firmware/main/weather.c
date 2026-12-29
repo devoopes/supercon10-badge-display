@@ -1,6 +1,7 @@
 #include "weather.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include "cJSON.h"
 
@@ -67,6 +68,21 @@ static bool parse_home(const cJSON *root, weather_t *out)
     int hours = cJSON_GetArraySize(hour_times), days = WEATHER_DAYS;
     if (hours != WEATHER_HOURS || cJSON_GetArraySize(day_times) != days) return false;
     out->hours = hours;
+    // Humidity and wind direction are extras: without them, the rest still counts.
+    float humidity[WEATHER_HOURS];
+    out->humidity_low = out->humidity_high = NAN;
+    if (floats(hourly, "relative_humidity_2m", hours, humidity))
+        for (int i = 0; i < hours; i++) {
+            out->humidity_low = fminf(out->humidity_low, humidity[i]);  // Both ignore NAN.
+            out->humidity_high = fmaxf(out->humidity_high, humidity[i]);
+        }
+    out->wind_direction = daily_first(daily, "wind_direction_10m_dominant");
+    out->air_quality = NAN;
+    const struct { const char *key; float *values; } averages[] = {
+        {"cloud_cover_mean", out->day_cloud}, {"wind_speed_10m_mean", out->day_wind}, {"dew_point_2m_mean", out->day_dew}};
+    for (int i = 0; i < 3; i++)
+        if (!floats(daily, averages[i].key, days, averages[i].values))
+            for (int d = 0; d < days; d++) averages[i].values[d] = NAN;
     return times(hourly, "time", hours, out->hour_time) &&
            floats(hourly, "temperature_2m", hours, out->hour_temperature) &&
            floats(hourly, "precipitation_probability", hours, out->hour_probability) &&
@@ -104,6 +120,61 @@ bool weather_parse(const char *json, weather_t *out)
     }
     cJSON_Delete(root);
     return ok;
+}
+
+void correct_lows(weather_t *w, const low_model_t *m)
+{
+    enum { COLDEST_HOUR = 6 };
+    float forecast[WEATHER_DAYS], off[WEATHER_DAYS];
+    for (int d = 0; d < WEATHER_DAYS; d++) {
+        forecast[d] = w->day_low[d];
+        float low = m->base + m->low * forecast[d] + m->cloud * w->day_cloud[d] + m->wind * w->day_wind[d] + m->dew * w->day_dew[d];
+        // Anything unknown leaves the forecast as it is. It only ever makes a night colder, and by 15 degrees at most.
+        off[d] = isnan(low) || forecast[d] > m->up_to ? 0 : fminf(fmaxf(forecast[d] - low, 0), 15);
+        w->day_low[d] -= off[d];
+    }
+    // The hours follow: the full change at the day's coldest, none at its warmest, and smoothly from one night to the next.
+    for (int i = 0; i < w->hours; i++) {
+        int d = 0;
+        while (d + 1 < WEATHER_DAYS && w->day_time[d + 1] <= w->hour_time[i]) d++;
+        float range = w->day_high[d] - forecast[d], t = w->hour_temperature[i];
+        if (isnan(t) || !(range >= 1)) continue;
+        float nights = ((float)(w->hour_time[i] - w->day_time[d]) / 3600 - COLDEST_HOUR) / 24;  // Since this day's coldest.
+        int other = nights < 0 ? d - 1 : d + 1;
+        float change = off[d];
+        if (other >= 0 && other < WEATHER_DAYS) change += (off[other] - off[d]) * fabsf(nights);
+        float share = fminf(fmaxf((w->day_high[d] - t) / range, 0), 1);
+        w->hour_temperature[i] = fmaxf(t - change * share, fminf(t, w->day_low[d]));
+    }
+}
+
+float air_parse(const char *json)
+{
+    cJSON *root = cJSON_Parse(json);
+    const cJSON *values = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "hourly"), "us_aqi");
+    float worst = NAN;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, values) worst = fmaxf(worst, number(item));  // fmaxf ignores NAN.
+    cJSON_Delete(root);
+    return worst;
+}
+
+time_t utc_time(const char *s)
+{
+    int year, month, day, hour, minute;
+    if (sscanf(s, "%4d-%2d-%2d%*c%2d:%2d", &year, &month, &day, &hour, &minute) != 5) return 0;
+    // Days since 1970, counting years from March so that a leap day comes last.
+    if (month < 3) { month += 12; year--; }
+    long days = 365L * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day - 1 - 719468;
+    return (time_t)days * 86400 + hour * 3600 + minute * 60;
+}
+
+// The US EPA's names, shortened to fit.
+const char *air_description(float index)
+{
+    if (isnan(index)) return "";
+    return index <= 50 ? "Good" : index <= 100 ? "Moderate" : index <= 150 ? "Sensitive" : index <= 200 ? "Unhealthy"
+        : index <= 300 ? "Very bad" : "Hazardous";
 }
 
 const char *weather_description(int code)

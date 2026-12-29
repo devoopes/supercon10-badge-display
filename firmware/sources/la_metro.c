@@ -101,8 +101,8 @@ static void parse(char *reply, const option_t *options, time_t now, status_t *ou
         for (int i = 0; i < count; i++) source_add(out, entries[i].text);
     if (no_service_at_stop) source_set(out, STATUS_SEVERE, "NO SERVICE AT %s", station);
     else if (no_service) source_set(out, STATUS_SEVERE, "NO SERVICE ON PART OF THE LINE");
-    else if (at_stop_major) source_set(out, STATUS_ALERT, "SERVICE CHANGE AT %s", station);
-    else if (major) source_set(out, STATUS_ALERT, "%d SERVICE DISRUPTION%s ON THE LINE", major, major == 1 ? "" : "S");
+    else if (at_stop_major) source_set(out, STATUS_MINOR, "SERVICE CHANGE AT %s", station);  // Trains still run: black.
+    else if (major) source_set(out, STATUS_MINOR, "%d SERVICE DISRUPTION%s ON THE LINE", major, major == 1 ? "" : "S");
     else if (count) source_set(out, STATUS_MINOR, "NO MAJOR DISRUPTIONS");
     else {
         source_set(out, STATUS_CLEAR, "NO DISRUPTIONS REPORTED");
@@ -110,4 +110,4 @@ static void parse(char *reply, const option_t *options, time_t now, status_t *ou
     }
 }
 
-const source_t source_la_metro = {"Metro service alerts", "Metro", "alerts active now or starting within 48 hours", parse};
+const source_t source_la_metro = {"Metro service alerts", "Metro", "alerts active now or starting within 48 hours", parse, SOURCE_TRAIN};

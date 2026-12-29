@@ -3,6 +3,8 @@
 #include "source.h"
 #include "weather.h"
 
+typedef struct extra extra_t;  // See extras/extra.h
+
 // Everything that differs between the screens a badge can show. badge-config writes these from
 // config.yaml at the start of each build, into the build folder.
 typedef struct {
@@ -14,6 +16,9 @@ typedef struct {
     const char *region_names[WEATHER_REGIONS], *region_details[WEATHER_REGIONS];
     // National Weather Service alert points ("lat,lon"), home then regions; NULL to skip.
     const char *alert_points[1 + WEATHER_REGIONS];
+    const extra_t *extra;        // What the corner of the screen shows: see extras/
+    const option_t *extra_options;
+    const low_model_t *low_model;           // Its own correction for overnight lows; NULL if none
     float heat_f;    // Temperatures at or above this are red.
     float gust_mph;  // Forecast gusts at or above this are red; 0 turns gust warnings off.
     // The status box at the bottom: see sources/.

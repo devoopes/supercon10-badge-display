@@ -52,7 +52,15 @@ def private_words():
     config = yaml.safe_load(path.read_text())
     example = (badge_config.ROOT / "config.example.yaml").read_text()
     known = place_words(yaml.safe_load(example))
-    secrets = {str(v) for w in config["wifi"].values() for v in (w["ssid"], w["password"]) if len(str(v)) > 3}
+    secrets = set()
+    for name, network in config["wifi"].items():
+        password = network["password"]
+        if password == "keychain":
+            try:
+                password = badge_config.from_keychain(name)
+            except badge_config.ConfigError as error:
+                sys.exit(f"Leak check needs every password to know what to look for.\n{error}")
+        secrets |= {str(v) for v in (network["ssid"], password) if len(str(v)) > 3}
     addresses, keys = set(), path.parent / "update-keys.json"
     if keys.is_file():
         data = json.loads(keys.read_text())

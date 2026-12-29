@@ -110,4 +110,4 @@ static void parse(char *reply, const option_t *options, time_t now, status_t *ou
     }
 }
 
-const source_t source_cta = {"CTA service alerts", "CTA", "CTA alerts active now", parse};
+const source_t source_cta = {"CTA service alerts", "CTA", "CTA alerts active now", parse, SOURCE_TRAIN};

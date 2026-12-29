@@ -57,7 +57,7 @@
     "80138"
    ]
   },
-  "level": "alert",
+  "level": "minor",
   "headline": "2 service disruptions on the line"
  },
  {
@@ -69,7 +69,7 @@
     "80138"
    ]
   },
-  "level": "alert",
+  "level": "minor",
   "headline": "service change at your station"
  },
  {
@@ -90,7 +90,7 @@
   "options": {
    "line": "804"
   },
-  "level": "alert",
+  "level": "minor",
   "headline": "1 service disruption on the line"
  },
  {

@@ -24,3 +24,7 @@ update-keys.json
 relay/*.env
 relay/.env
 __pycache__/
+firmware/host/screens_test
+firmware/host/screens_test*/
+firmware/host/places-test/
+tests/sheet.*

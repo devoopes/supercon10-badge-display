@@ -33,6 +33,7 @@
 #include "battery_log.h"
 #include "update.h"
 #include "render.h"
+#include "extra.h"
 #include "nvs.h"
 
 // Fetch once at boot, then every night just after local midnight; retry after failures.
@@ -661,6 +662,25 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
     data->valid = result == ESP_OK && weather_parse(response, &data->weather);
     ESP_LOGI(TAG, "%s forecast: %s, %u bytes, parsed %d", loc->name, esp_err_to_name(result), (unsigned)used, data->valid);
     if (!data->valid && *failed_step < 0) *failed_step = STEP_FORECAST;
+    if (data->valid && loc->low_model) correct_lows(&data->weather, loc->low_model);
+
+    // Only for layouts that show it. A failure just shows as "--".
+    if (data->valid && BADGE_LAYOUT.air) {
+        snprintf(url, sizeof(url), "https://air-quality-api.open-meteo.com" AIR_PATH_FORMAT,
+                 (int)strcspn(loc->latitudes, ","), loc->latitudes, (int)strcspn(loc->longitudes, ","), loc->longitudes);
+        result = https_get(url, response, RESPONSE_LIMIT, &used);
+        if (result == ESP_OK) data->weather.air_quality = air_parse(response);
+        ESP_LOGI(TAG, "%s air quality: %s, index %.0f", loc->name, esp_err_to_name(result), (double)data->weather.air_quality);
+        result = ESP_OK;
+    }
+
+    for (int part = 0; data->valid && BADGE_LAYOUT.extra && loc->extra->url
+                       && loc->extra->url(part, url, sizeof(url), loc->extra_options, now); part++) {
+        esp_err_t got = https_get(url, response, RESPONSE_LIMIT, &used);
+        bool read = got == ESP_OK && loc->extra->read(part, response, now, data->weather.extra);
+        data->weather.extra_known |= read;
+        ESP_LOGI(TAG, "%s extra %d: %s, parsed %d", loc->name, part, esp_err_to_name(got), read);
+    }
 
     // The status box is independent: a failure shows as "status unavailable" in red.
     leds_step(STEP_ROAD, false);
@@ -688,7 +708,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
 static bool draw_screen(canvas_t *cv, int index, int supply_mv)
 {
     if (!cache.screen.valid) return false;
-    dashboard_info_t info = {sites[index], supply_mv, index + 1, SCREENS};
+    dashboard_info_t info = {sites[index], supply_mv, index + 1, SCREENS, &BADGE_LAYOUT};
     render_dashboard(cv, &cache.screen.weather, &cache.screen.status, cache.screen.alerts, cache.fetched, &info);
     return true;
 }
@@ -816,7 +836,7 @@ void app_main(void)
                 snprintf(reason + strlen(reason), sizeof(reason) - strlen(reason), "%s \"%s\"",
                          i ? " or" : "", networks[i].ssid);
         }
-        dashboard_info_t info = {sites[saved.screen], supply_mv, saved.screen + 1, SCREENS};
+        dashboard_info_t info = {sites[saved.screen], supply_mv, saved.screen + 1, SCREENS, &BADGE_LAYOUT};
         render_message(&cv, "No forecast yet", reason, "Retrying in 15 min, then less often. RESET retries now.", &info);
         leds_step(STEP_SCREEN, false);
         if (show(&cv)) saved.shown = true;

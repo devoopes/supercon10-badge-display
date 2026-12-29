@@ -37,3 +37,7 @@ extern const font_t font_b18;
 extern const font_t font_b21;
 extern const font_t font_b23;
 extern const font_t font_b24;
+extern const font_t font_b34;
+extern const font_t font_b48;
+extern const font_t font_b72;
+extern const font_t font_b104;
