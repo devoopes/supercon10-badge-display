@@ -373,6 +373,7 @@ def web_places(config, relay=None):
                        "latitude": column("lat"), "longitude": column("lon"), "elevation": column("elevation"),
                        "regions": [q["name"] for q in p["nearby"]],
                        "alert_points": [f"{q['lat']},{q['lon']}" for q in points] if p["nws_alerts"] else [],
+                       "extra": p["extra"], "low_model": p["low_model"],
                        "status": {**p["status"], "label": ", ".join(p["status"]["label"])}})
     return json.dumps(result, indent=1) + "\n"
 

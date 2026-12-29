@@ -3,7 +3,7 @@
 The code in this repo was written by Claude (Anthropic) at Sean McCabe's direction and is under
 the MIT license in [LICENSE](LICENSE), except for the work below, which keeps its own terms.
 
-## E-paper driver sequence (`firmware/main/panel.c`)
+## E-paper driver sequence (`firmware/main/panel.c`, `panel-test/main/main.c`)
 
 The panel command sequence comes from the Hackaday Billboard badge's `epd.py`, which was itself
 ported from Pervasive Displays' `EPD_Driver_GU_large`:
@@ -32,6 +32,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+`panel-test/get-waveform` downloads one waveform table from Hackaday's badge repo to your computer. The table isn't
+part of this repo.
 
 ## Fonts (`firmware/main/fonts.c`, `firmware/tools/fonts/`)
 

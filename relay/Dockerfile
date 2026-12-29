@@ -1,6 +1,6 @@
 FROM python:3.13-alpine
 RUN adduser -D -u 10001 relay && mkdir /data && chown relay /data
-COPY relay.py website.py page.html /
+COPY relay.py website.py extras.py page.html /
 COPY sources /sources
 USER relay
 VOLUME /data

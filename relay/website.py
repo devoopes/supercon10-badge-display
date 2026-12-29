@@ -6,12 +6,12 @@ source that fails shows older data with its time. Nothing here touches badge upd
 
 The places come from /config/places.json, which badge-config writes from config.yaml. The road and
 train rules are in sources/, one module each. The moon and meteor math mirrors the badge's C code
-in firmware/main; change both together.
+in firmware/main; change both together. Tides, lakes and adjusted lows are in extras.py.
 """
 import json, math, os, threading, time, traceback, urllib.parse, urllib.request
 from pathlib import Path
 
-import sources
+import extras, sources
 
 REFRESH, RETRY = 30 * 60, 5 * 60
 LIMIT = 8 * 1024 * 1024
@@ -36,7 +36,7 @@ def weather_url(place):
         "latitude": place["latitude"], "longitude": place["longitude"], "elevation": place["elevation"],
         "hourly": "temperature_2m,precipitation_probability,precipitation,wind_gusts_10m",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
-                 "precipitation_sum,snowfall_sum,wind_gusts_10m_max,sunrise,sunset",
+                 "precipitation_sum,snowfall_sum,wind_gusts_10m_max,sunrise,sunset,cloud_cover_mean,wind_speed_10m_mean,dew_point_2m_mean",
         "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "precipitation_unit": "inch",
         "timezone": "auto", "timeformat": "unixtime", "forecast_days": 7, "forecast_hours": 24}, safe=",")
 
@@ -49,24 +49,28 @@ def columns(block, names, count):
     return [list(row) for row in zip(*lists)]
 
 
-def weather(text, regions):
+def weather(text, regions, low_model=None):
     data = json.loads(text)
     if not isinstance(data, list) or len(data) != 1 + len(regions):
         raise ValueError("unexpected forecast")
     home = data[0]
     offset = int(home["utc_offset_seconds"])
     daily = ("time", "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max",
-             "precipitation_sum", "snowfall_sum", "wind_gusts_10m_max", "sunrise", "sunset", "weather_code")
-    keys = ("time", "high", "low", "chance", "rain", "snow", "gusts", "sunrise", "sunset", "code")
+             "precipitation_sum", "snowfall_sum", "wind_gusts_10m_max", "sunrise", "sunset", "weather_code",
+             "cloud_cover_mean", "wind_speed_10m_mean", "dew_point_2m_mean")
+    keys = ("time", "high", "low", "chance", "rain", "snow", "gusts", "sunrise", "sunset", "code", "cloud", "wind", "dew")
     days = [dict(zip(keys, row)) for row in columns(home["daily"], daily, 7)]
     for day in days:
         day["text"] = WORDS.get(day.pop("code"), "")
-    return {"offset": offset, "zone": ZONES.get(offset) or str(home.get("timezone_abbreviation", "")),
+    result = {"offset": offset, "zone": ZONES.get(offset) or str(home.get("timezone_abbreviation", "")),
             "hours": columns(home["hourly"], ("time", "temperature_2m", "precipitation_probability",
                                               "precipitation", "wind_gusts_10m"), 24),
             "days": days,
             "regions": [{"name": name, "days": [dict(zip(keys[:7], row)) for row in columns(d["daily"], daily[:7], 7)]}
                         for name, d in zip(regions, data[1:])]}
+    if low_model:
+        extras.correct_lows(result, low_model)
+    return result
 
 
 def nws(text):
@@ -160,7 +164,7 @@ def meteors(now, offset):
 
 # Fetching and serving -------------------------------------------------------------------------
 
-kept = {}  # (place number, "weather" | "status" | "alerts") -> {"at": time, "data": ...}
+kept = {}  # (place number, "weather" | "status" | "alerts" | "extra") -> {"at": time, "data": ...}
 
 
 def get(url):
@@ -183,11 +187,14 @@ def refresh():
     """Fetches everything; returns False if anything failed. Failures keep the last good copy."""
     complete = True
     for number, place in enumerate(PLACES):
-        jobs = {"weather": lambda: weather(get(weather_url(place)), place["regions"]),
+        jobs = {"weather": lambda: weather(get(weather_url(place)), place["regions"], place.get("low_model")),
                 "status": lambda: read_status(place["status"])}
         if place["alert_points"]:
             jobs["alerts"] = lambda: [nws(get("https://api.weather.gov/alerts/active?point=" + p))
                                       for p in place["alert_points"]]
+        extra = place.get("extra") or {}
+        if extra.get("kind") in extras.KINDS:
+            jobs["extra"] = lambda: extras.KINDS[extra["kind"]](get, extra, time.time())
         for what, job in jobs.items():
             try:
                 kept[number, what] = {"at": int(time.time()), "data": job()}
@@ -212,8 +219,9 @@ def snapshot():
     home = kept.get((0, "weather"))
     places = [{**{k: place[k] for k in ("name", "detail", "heat", "gust")},
                "status_label": place["status"]["label"], "phone": place["status"]["phone"],
-               "has_alerts": bool(place["alert_points"]),
-               **{what: kept.get((number, what)) for what in ("weather", "status", "alerts")}}
+               "has_alerts": bool(place["alert_points"]), "adjusted": bool(place.get("low_model")),
+               "extra_kind": (place.get("extra") or {}).get("kind"), "extra_name": (place.get("extra") or {}).get("name", ""),
+               **{what: kept.get((number, what)) for what in ("weather", "status", "alerts", "extra")}}
               for number, place in enumerate(PLACES)]
     offset = home["data"]["offset"] if home else -28800
     return {"now": int(now), "offset": offset, "zone": ZONES.get(offset, ""), "places": places,
