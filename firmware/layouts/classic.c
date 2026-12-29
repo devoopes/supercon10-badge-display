@@ -18,6 +18,13 @@ static void sign(canvas_t *cv, const weather_t *w, const alerts_t *home, const d
     }
     if (!warned && !unknown && !snow) return;
     const char *title = snow == SNOW_FORECAST ? "SNOW" : "CHANCE OF SNOW";
+    enum { FLAKE = 17, PAD = 11, GAP = 10, RIGHT = 604 };  // The battery can start just after RIGHT.
+    int start = 20 + canvas_text_width(&font_b24, info->location->name) + 14;  // Stay off a long place name.
+    if (snow && (warned || unknown)) {
+        // A long list of snowy days must never push out a warning. The days still have their snowflakes.
+        snprintf(row[0], sizeof(row[0]), "%s %s", title, days);
+        if (canvas_text_width(&font_r11, row[0]) > RIGHT - start - 2 * PAD - 2 * FLAKE - GAP) snow = SNOW_NONE;
+    }
     int rows = 2;
     if (snow && (warned || unknown)) {
         // Room for one line each. Snow in the forecast goes first.
@@ -30,8 +37,6 @@ static void sign(canvas_t *cv, const weather_t *w, const alerts_t *home, const d
         snprintf(row[0], sizeof(row[0]), "%s", alert);
         rows = 1;
     }
-    enum { FLAKE = 17, PAD = 11, GAP = 10, RIGHT = 604 };  // The battery can start just after RIGHT.
-    int start = 20 + canvas_text_width(&font_b24, info->location->name) + 14;  // Stay off a long place name.
     int side = snow ? PAD + 2 * FLAKE + GAP : PAD + 4, most = RIGHT - start - side - PAD, words = 0;
     static const font_t *const sizes[] = {&font_b21, &font_b18, &font_b16, &font_b15, &font_b14, &font_b13, &font_r11};
     enum { SIZES = sizeof(sizes) / sizeof(sizes[0]) };

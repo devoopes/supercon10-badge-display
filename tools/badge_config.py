@@ -15,11 +15,46 @@ sys.dont_write_bytecode = True
 import sources  # noqa: E402  relay/sources: one module per road or train source
 
 REGIONS, MAX_SCREENS, BULLET = 3, 4, "\x80"  # 0x80 is the bullet in the badge's fonts.
+KEYCHAIN = "badge-wifi"  # The Mac Keychain service name; the account is the network's name in config.yaml.
 NAME = re.compile(r"[a-z0-9-]{1,31}")
 
 
 class ConfigError(Exception):
     pass
+
+
+def from_keychain(network):
+    """A Wi-Fi password kept in the Mac's Keychain. Never print it."""
+    run = subprocess.run(["security", "find-generic-password", "-a", network, "-s", KEYCHAIN, "-w"], capture_output=True, text=True)
+    if run.returncode:
+        raise ConfigError(f"wifi, {network}: no password in the Keychain. Add it with\n"
+                          f"  security add-generic-password -U -a {network} -s {KEYCHAIN} -w")
+    return run.stdout.removesuffix("\n")
+
+
+def move_to_keychain():
+    """Moves every Wi-Fi password from config.yaml to the Mac's Keychain, and checks each one before removing it."""
+    path, config = config_path(), load()
+    text = path.read_text()
+    for name, network in config["wifi"].items():
+        password = network["password"]
+        if password in ("", "keychain"):
+            continue
+        # Through standard input, so the password never shows in the list of running programs.
+        quoted = password.replace("\\", "\\\\").replace('"', '\\"')
+        subprocess.run(["security", "-i"], input=f'add-generic-password -U -a "{name}" -s {KEYCHAIN} -w "{quoted}"\n',
+                       capture_output=True, text=True)
+        if from_keychain(name) != password:
+            raise ConfigError(f"wifi, {name}: the Keychain gave back something else, so config.yaml still has it")
+        line = re.compile(rf"^(  {re.escape(name)}:\s*\{{.*?password:\s*)(\"(?:[^\"\\]|\\.)*\"|'[^']*')", re.M)
+        text, count = line.subn(r"\g<1>keychain", text)
+        need(count == 1, f"wifi, {name}", "stored in the Keychain, but change its password to keychain in config.yaml yourself")
+        write(path, text)
+        print(f"{name}: moved")
+    left = [n for n, w in config["wifi"].items() if len(w["password"]) >= 8 and w["password"] != "keychain" and w["password"] in text]
+    need(not left, "config.yaml", f"still mentions the password of {', '.join(left)} somewhere else, perhaps in a comment")
+    load()
+    print("No Wi-Fi password is left in config.yaml.")
 
 
 def private_folder():
@@ -165,6 +200,8 @@ def check(data):
         fields(item, where, ["ssid", "password"])
         for key, low, high in (("ssid", 1, 32), ("password", 8, 63)):
             value = item[key]
+            if key == "password" and value == "keychain":
+                continue  # Read from the Keychain when a badge is built.
             need(isinstance(value, str), where, f"{key} needs quotes around it")
             size = len(value.encode())
             need(low <= size <= high or (key == "password" and size == 0), where, f"{key} should be {low} to {high} characters")
@@ -264,7 +301,15 @@ def write_badge(config, name, folder):
     if name not in config["badges"]:
         raise ConfigError(f"No badge called {name!r}. The choices are {', '.join(config['badges'])}")
     badge = config["badges"][name]
-    networks = ", ".join(f"{{{c(config['wifi'][n]['ssid'])}, {c(config['wifi'][n]['password'])}}}" for n in badge["wifi"])
+    def password(network):
+        stored = config["wifi"][network]["password"]
+        if stored != "keychain":
+            return stored
+        found = from_keychain(network)
+        need(len(found.encode()) <= 63, f"wifi, {network}", "the password in the Keychain is too long")
+        return found
+
+    networks = ", ".join(f"{{{c(config['wifi'][n]['ssid'])}, {c(password(n))}}}" for n in badge["wifi"])
     write(folder / "places.c", places_c(config, badge["screens"]))
     write(folder / "badge_config.h", NOTE + "#pragma once\n#include \"layout.h\"\n"
           + "extern const location_t " + ", ".join(map(symbol, badge["screens"])) + ";\n"
@@ -317,6 +362,7 @@ USAGE = """Checks config.yaml and writes files from it. The builds run this for 
 
   ./badge-config check              check the file and show what every badge will have
   ./badge-config path               where the file is
+  ./badge-config keychain           move the Wi-Fi passwords from the file to the Mac's Keychain
   ./badge-config places [RELAY]     print the weather page's places.json (no passwords)
   ./badge-config firmware BADGE DIR write a badge's C files (used by the firmware build)
   ./badge-config preview DIR        write the C files for ./screen
@@ -326,6 +372,7 @@ USAGE = """Checks config.yaml and writes files from it. The builds run this for 
 def main(arguments):
     match arguments:
         case ["path"]: print(config_path())
+        case ["keychain"]: move_to_keychain()
         case ["check"]:
             config = load()
             print(f"{config_path()} is fine.\n")

@@ -216,7 +216,7 @@ A layout is one file in `firmware/layouts/` that draws a whole screen. Nothing e
 
 Before you open a pull request:
 
-- [ ] `./tests/run` passes
+- [ ] `./tests/run` passes, and so does `./tests/screens` if you changed how anything looks
 - [ ] The firmware builds with the example config:
 
   ```bash

@@ -13,11 +13,18 @@ preview: preview.c places $(DRAW) $(STATUS) $(HEADERS)
 source_test: source_test.c $(STATUS) $(HEADERS)
 	$(CC) $(FLAGS) -g -fsanitize=address,undefined -o $@ source_test.c $(STATUS)
 
+# The same drawing code with memory checks, and the example places. Used by ../../tests/screens.
+screens_test: preview.c places-test $(DRAW) $(STATUS) $(HEADERS)
+	$(CC) $(subst -Iplaces,-Iplaces-test,$(FLAGS)) -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ preview.c places-test/places.c $(DRAW) $(STATUS) -lm
+
+places-test: FORCE
+	@BADGE_CONFIG=../../config.example.yaml ../../badge-config preview places-test
+
 # Always checked, because config.yaml is outside the repo. It only writes what changed.
 places: FORCE
 	@../../badge-config preview places
 
 FORCE:
 clean:
-	rm -rf preview source_test places
+	rm -rf preview source_test screens_test places places-test
 .PHONY: clean FORCE

@@ -226,6 +226,13 @@ a badge could also read them from it over USB.
 To move a badge to a new home, add the network under `wifi`, add its name to that badge's list, and
 flash or update the badge. The old networks keep working.
 
+**On a Mac you can keep Wi-Fi passwords in the Keychain** instead of `config.yaml`. Write
+`password: keychain`, then store each one under its network's name:
+
+```bash
+security add-generic-password -U -a house -s badge-wifi -w
+```
+
 **If a Wi-Fi password is going to change,** list the network twice, once with each password, and
 update the badges *before* you change it on the router:
 

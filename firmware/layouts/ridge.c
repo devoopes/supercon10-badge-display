@@ -46,7 +46,9 @@ static void today(canvas_t *cv, const weather_t *w, const dashboard_info_t *info
     int ink = day_amount(amount, sizeof(amount), w, 0, info) ? INK_RED : INK_BLACK;
     if (w->day_code[0] >= 0) icon(cv, x + 18, 84, 30, w->day_code[0], 1);
     snprintf(text, sizeof(text), "%s  %s", chance, amount);
-    canvas_text(cv, x + 40, 76, text, ink == INK_RED ? &font_b15 : &font_r15, ink, ALIGN_LEFT);
+    const font_t *font = ink == INK_RED ? &font_b15 : &font_r15;
+    if (x + 40 + canvas_text_width(font, text) > 20 + ROOM) font = &font_b13;  // Stay off the sun.
+    canvas_text(cv, x + 40, 76, text, font, ink, ALIGN_LEFT);
 }
 
 static void fact(canvas_t *cv, int x, int y, const char *label, const char *text, int ink)

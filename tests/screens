@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Draws every layout in good, bad and broken weather, with memory checks on, and makes one sheet of them all.
+
+  ./tests/screens          all layouts
+  ./tests/screens ridge    one layout
+
+Fails if a screen can't be drawn. It can't tell whether a screen looks right, so look at tests/sheet.png:
+one row per situation, one column per layout. The weather is made up, for the places in config.example.yaml.
+Needs a C compiler and ESP-IDF (for cJSON).
+"""
+import copy, json, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HOST = ROOT / "firmware/host"
+WIDTH, HEIGHT, GAP = 960, 672, 12
+START = 1798531200  # Midnight in California on December 29, 2026.
+NEW_MOON = 1799352000  # January 7, 2027.
+
+
+def forecast(high=58, low=34, chance=0, inches=0.0, snow=0.0, gusts=14, code=1, start=START):
+    """An Open-Meteo reply for home and three nearby places."""
+    hours, days = range(24), range(7)
+    curve = [round(low + (high - low) * max(0, 1 - abs(h - 14) / 9), 1) for h in hours]
+    place = {
+        "utc_offset_seconds": -28800, "timezone_abbreviation": "GMT-8",
+        "hourly": {"time": [start + 3600 * h for h in hours], "temperature_2m": curve,
+                   "precipitation_probability": [chance if 8 <= h < 16 else 0 for h in hours],
+                   "precipitation": [round(inches / 8, 3) if 8 <= h < 16 else 0 for h in hours],
+                   "wind_gusts_10m": [gusts] * 24, "relative_humidity_2m": [40 + h for h in hours]},
+        "daily": {"time": [start + 86400 * d for d in days], "weather_code": [code] * 7,
+                  "temperature_2m_max": [high - d for d in days], "temperature_2m_min": [low + d for d in days],
+                  "precipitation_probability_max": [chance] * 7, "precipitation_sum": [inches] * 7,
+                  "snowfall_sum": [snow if d % 2 == 0 else 0 for d in days], "wind_gusts_10m_max": [gusts] * 7,
+                  "wind_direction_10m_dominant": [45 * d for d in days],
+                  "sunrise": [start + 86400 * d + 25200 for d in days], "sunset": [start + 86400 * d + 60300 for d in days]}}
+    return [copy.deepcopy(place) for _ in range(4)]
+
+
+def without_numbers(reply):
+    for group in (reply[0]["hourly"], reply[0]["daily"]):
+        for key in group:
+            if key not in ("time", "sunrise", "sunset"):
+                group[key] = [None] * len(group[key])
+    return reply
+
+
+def alerts(*events):
+    return json.dumps({"features": [{"properties": {"event": e}} for e in events]})
+
+
+def saved(file):
+    return (ROOT / "tests/sources" / file).read_text(errors="replace")
+
+
+ROAD, RESTRICTED, SNOWY = (saved(f"caltrans/{f}.html") for f in ("made-up-clear", "made-up-service", "made-up-ramp-and-snow"))
+AIR = '{"hourly": {"us_aqi": [%d]}}'
+LONG = ("Winter Weather Advisory", "Blizzard Warning", "High Wind Warning")
+# name: place, forecast, status reply, alerts for home and nearby, air quality, time, supply in millivolts
+SITUATIONS = {
+    "calm": ("tahoe", forecast(), ROAD, [alerts()] * 4, AIR % 20, START + 120, 4000),
+    "storm": ("tahoe", forecast(44, 33, 100, 4.6, 0, 60, 95), RESTRICTED, [alerts("Flood Watch")] * 4, AIR % 60, START + 120, 5000),
+    "snow": ("tahoe", forecast(30, 12, 90, 0.8, 14.2, 30, 75), SNOWY, [alerts(*LONG)] * 4, AIR % 40, START + 40000, 5000),
+    "maybe snow": ("tahoe", forecast(45, 34, 40, 0.05, 0, 10, 61), ROAD, [alerts()] * 4, AIR % 40, START + 70000, 3700),
+    "heat and smoke": ("tahoe", forecast(118, 101), ROAD, [alerts("Red Flag Warning")] * 4, AIR % 301, START + 40000, 3300),
+    "bitter cold": ("tahoe", forecast(-12, -40, 10, 0, 0, 5, 3), ROAD, [alerts()] * 4, AIR % 5, START + 40000, 4000),
+    "new moon": ("tahoe", forecast(start=NEW_MOON), ROAD, [alerts()] * 4, AIR % 20, NEW_MOON, 4000),
+    "nothing answers": ("tahoe", without_numbers(forecast()), "", [""] * 4, "", START + 120, -1),
+    "metro": ("santa-monica", forecast(70, 50, 20, 0.1, 0, 12, 61), saved("la_metro/stopped-here.json"), [""] * 4, AIR % 80, START + 40000, 5000),
+    "cta": ("loop", forecast(34, 20, 60, 0.3, 2.1, 35, 73), saved("cta/none.json"), [""] * 4, AIR % 110, START + 40000, 5000),
+}
+
+
+def draw(layout, name, folder):
+    place, weather, status, warned, air, now, supply = SITUATIONS[name]
+    folder = Path(folder, f"{layout}-{name}".replace(" ", "-"))
+    folder.mkdir()
+    files = {"forecast": json.dumps(weather), "status": status, "air": air, **{f"alerts-{i}": a for i, a in enumerate(warned)}}
+    for file, text in files.items():
+        (folder / file).write_text(text)
+    path = lambda file: str(folder / file)
+    run = subprocess.run([HOST / "screens_test", "--layout", layout, "--air", path("air"), place, path("forecast"), path("status"),
+                          path("out.ppm"), str(now), str(supply), "2", "3", *(path(f"alerts-{i}") for i in range(4))],
+                         capture_output=True, text=True)
+    if run.returncode:
+        return None, (run.stderr or run.stdout)[-600:]
+    data = (folder / "out.ppm").read_bytes()
+    return data[-WIDTH * HEIGHT * 3:], ""
+
+
+def sheet(rows, columns, pictures, path):
+    """Joins the pictures by hand, so this needs no imaging library."""
+    wide = columns * (WIDTH + GAP) - GAP
+    blank, gap = b"\xff" * WIDTH * 3, b"\x60" * GAP * 3
+    out = bytearray(f"P6 {wide} {rows * (HEIGHT + GAP) - GAP} 255\n".encode())
+    for r in range(rows):
+        if r:
+            out += b"\x60" * wide * 3 * GAP
+        for y in range(HEIGHT):
+            at = y * WIDTH * 3
+            out += gap.join(p[at:at + WIDTH * 3] if p else blank for p in pictures[r * columns:(r + 1) * columns])
+    ppm = path.with_suffix(".ppm")
+    ppm.write_bytes(out)
+    for command in (["sips", "-s", "format", "png", ppm, "--out", path], ["magick", ppm, path]):
+        try:
+            if subprocess.run(command, capture_output=True).returncode == 0:
+                ppm.unlink()
+                return path
+        except FileNotFoundError:
+            pass
+    return ppm
+
+
+def main():
+    known = sorted(f.stem for f in (ROOT / "firmware/layouts").glob("*.c"))
+    layouts = sys.argv[1:] or known
+    if set(layouts) - set(known):
+        sys.exit(f"The layouts are {', '.join(known)}")
+    subprocess.run(["make", "-s", "-C", HOST, "screens_test"], check=True)
+    jobs = [(layout, name) for name in SITUATIONS for layout in layouts]
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda job: draw(*job, folder), jobs))
+    for (layout, name), (picture, problem) in zip(jobs, results):
+        print(f"{'ok  ' if picture else 'FAIL'} {layout} - {name}{': ' + problem if problem else ''}")
+    passed = sum(bool(p) for p, _ in results)
+    print(f"\n{passed} of {len(jobs)} drawn. Now look at {sheet(len(SITUATIONS), len(layouts), [p for p, _ in results], ROOT / 'tests/sheet.png')}")
+    sys.exit(passed < len(jobs))
+
+
+main()
