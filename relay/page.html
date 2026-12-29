@@ -20,13 +20,14 @@ h1{font-size:22px;font-weight:500;margin:0}h2{font-size:18px;font-weight:500;mar
 .warn{margin:10px 0 0;font-weight:500}
 summary{cursor:pointer;margin-top:8px}
 .hrs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px 2px;margin-top:8px;text-align:center;font-size:14px}
-.days,.low{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:10px}
+.days,.low,.four{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:10px}
 .days{grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .low{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr)}
+.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .st{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;overflow-wrap:anywhere}
 .st.bad{border-color:var(--redline);background:var(--redbg);color:var(--red)}.st.bad .s{color:inherit}
 .moon{display:flex;flex-wrap:wrap;gap:14px 32px;align-items:center}
-@media(max-width:700px){.chart text{font-size:29px}.head{grid-template-columns:minmax(0,1fr);gap:10px}.days{grid-template-columns:repeat(4,minmax(0,1fr))}.low{grid-template-columns:repeat(3,minmax(0,1fr))}.st{grid-column:1/-1}.hrs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:700px){.chart text{font-size:29px}.head{grid-template-columns:minmax(0,1fr);gap:10px}.days{grid-template-columns:repeat(4,minmax(0,1fr))}.low{grid-template-columns:repeat(3,minmax(0,1fr))}.four{grid-template-columns:repeat(2,minmax(0,1fr))}.st{grid-column:1/-1}.hrs{grid-template-columns:repeat(6,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -34,7 +35,7 @@ summary{cursor:pointer;margin-top:8px}
 <div class="top"><h1 id="date">Weather</h1><span class="s" id="note">Loading…</span></div>
 <div id="places"></div>
 <section class="card moon" id="moon" hidden></section>
-<p class="s">Weather: <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo</a> (CC BY 4.0), NWS alerts. Status: LA Metro, Caltrans, CTA. Moon and meteor showers: calculated here.</p>
+<p class="s">Weather: <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo</a> (CC BY 4.0), NWS alerts. Tides, lake water and ice: NOAA. Status: LA Metro, Caltrans, CTA. Moon and meteor showers: calculated here.</p>
 </main>
 <script>
 "use strict";
@@ -71,6 +72,37 @@ function status(place, now, offset, zone) {
     `<div class="s">Checked ${esc(checked)}${s.data.as_of ? ", reported " + esc(s.data.as_of) : ""}. ${esc(place.phone)}</div></div>`;
 }
 
+// The tides or a lake, with the same rules as the badge (firmware/extras).
+function extra(place, now, offset) {
+  const kept = place.extra, name = `<div class="s" style="grid-column:1/-1">`;
+  if (place.extra_kind !== "tides" && place.extra_kind !== "lake") return "";
+  const cell = (label, value, on) => `<div><div class="s">${esc(label)}</div><div class="m${red(on)}">${esc(value)}</div></div>`;
+  const box = (title, cells) => `<div class="four">${name}${esc(title)}</div>${cells}</div>`;
+  const date = t => local(t, offset, {weekday: "short", month: "short", day: "numeric"});
+  if (place.extra_kind === "tides") {
+    const next = kept ? kept.data.tides.filter(t => t.time > now).slice(0, 4) : [];
+    if (next.length < 4) return box(`Tides, ${place.extra_name}`, cell("", "Tide times unavailable"));
+    return box(`Tides, ${place.extra_name}`, next.map(t => {
+      const today = Math.floor((t.time + offset) / 86400) === Math.floor((now + offset) / 86400);
+      return cell((t.high ? "▲ High" : "▼ Low") + (today ? "" : ", " + local(t.time, offset, {weekday: "short"})), `${clock(t.time, offset)}, ${num(t.feet, " ft", 1)}`);
+    }).join(""));
+  }
+  const {water = null, ice = null, waves = null} = kept && now - kept.at <= 86400 ? kept.data : {};
+  const icy = ice && ice.value >= 10, frozen = icy ? ice.value >= 50 : !ice && water && water.value < 0.3;
+  const cells = [icy ? cell("Ice cover on " + date(ice.time), num(Math.min(ice.value, 100), "%"))
+                     : cell(water ? "Water on " + date(water.time) : "Water", water ? num(water.value * 9 / 5 + 32, "°") : "--")];
+  const feet = f => f == null ? "--" : f < 1 ? "Under 1 ft" : `${Math.floor(f)}-${Math.floor(f) + 1} ft`;
+  const today = Math.floor((now + offset) / 86400), ahead = (waves || []).filter(w => Math.floor((w.time + offset) / 86400) >= today);
+  if (frozen) cells.push(cell("Waves", icy ? "Mostly ice, so no wave forecast" : "Ice likely, so no wave forecast"));
+  else if (ahead.length < 3) cells.push(cell("Waves", "Forecast unavailable"));
+  else {
+    const later = ahead.slice(2).reduce((a, b) => (b.feet ?? -1) > (a.feet ?? -1) ? b : a);
+    cells.push(...[["Waves today", ahead[0]], ["Waves tomorrow", ahead[1]], ["Highest after, " + date(later.time), later]]
+      .map(([label, w]) => cell(label, feet(w.feet), w.feet >= 4)));
+  }
+  return box(place.extra_name, cells.join(""));
+}
+
 function row(place, now) {
   const kept = place.weather, w = kept && kept.data, offset = w ? w.offset : data.offset, zone = w ? w.zone : data.zone;
   const title = `<h2>${esc(place.name)}</h2><div class="s">${esc(place.detail)}</div>`;
@@ -86,7 +118,7 @@ function row(place, now) {
   if (windy(gustiest)) warnings.push("Gusts to " + num(gustiest, " mph"));
   const d0 = days[0];
   return `<section class="card"><div class="head"><div>${title}<div class="now${red(hot(hours[0][1]))}">${num(hours[0][1], "°")}</div>` +
-    `<div class="s">High ${num(d0.high, "°")}, low ${num(d0.low, "°")}</div><div class="s">Sun ${clock(d0.sunrise, offset)} / ${clock(d0.sunset, offset)}</div></div>` +
+    `<div class="s">High ${num(d0.high, "°")}, low ${num(d0.low, "°")}${place.adjusted ? " (lows adjusted for this spot)" : ""}</div><div class="s">Sun ${clock(d0.sunrise, offset)} / ${clock(d0.sunset, offset)}</div></div>` +
     `<div><div class="s">Next ${hours.length} hour${hours.length > 1 ? "s" : ""}</div>${chart(hours, place, offset)}</div></div>` +
     (warnings.length ? `<p class="warn red">${esc(warnings.join(", "))}</p>` : "") +
     (place.has_alerts && !alertsOk ? `<p class="s">NWS alerts unavailable</p>` : "") +
@@ -109,7 +141,7 @@ function row(place, now) {
       extra.push("gusts " + num(d.gusts, " mph"));
       return `<div><div class="s">${esc(r.name)}</div><div class="m"><span class="${red(hot(d.high))}">${num(d.high, "°")}</span> / ${num(d.low, "°")}</div>` +
         `<div class="s${red(snow || windy(d.gusts))}">${extra.join(", ")}</div>${names.length ? `<div class="s red">${esc(names.join(", "))}</div>` : ""}</div>`;
-    }).join("") + box + `</div></section>`;
+    }).join("") + box + `</div>${extra(place, now, offset)}</section>`;
 }
 
 function moonPicture(phase) {

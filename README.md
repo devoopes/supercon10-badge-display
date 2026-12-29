@@ -85,8 +85,8 @@ badges:
   kitchen: {screens: [santa-monica, tahoe, loop], start: tahoe, wifi: [house]}
 ```
 
-`start` is only used until someone presses a button. After that the badge remembers the place by
-name, so you can reorder the list later without changing what it shows.
+`start` is the badge's own screen. A button shows another place until midnight, and then the badge
+goes back to `start`.
 
 ## Screens
 
@@ -137,9 +137,9 @@ Switching takes about 1–2 minutes: the badge joins Wi-Fi, fetches the new loca
 refreshes the panel, with the LEDs showing progress. Press once and wait; presses during
 an update are ignored.
 
-The chosen place is saved in flash. **It stays chosen through RESET and power loss.**
-Flashing a full image clears it, so a freshly flashed badge begins on its `start` screen. Only the
-chosen place is fetched at midnight; the others are only fetched when you switch to them.
+**At midnight the badge goes back to its `start` screen.** Until then the place you chose stays, even
+through RESET and power loss. Midnight is the local time of the place on the screen. The other
+places are only fetched when you switch to them.
 
 ### Why A can't go back
 
@@ -330,7 +330,7 @@ VPN.
 ### Weather page
 
 The relay can also serve a web page with your places, their nearby forecasts, road and train status,
-the moon and the next meteor shower. It's off unless the server's `.env` has this line:
+each place's tides or lake, the moon and the next meteor shower. It's off unless the server's `.env` has this line:
 
 ```
 WEBSITE=on
@@ -502,6 +502,7 @@ Python, and checks that they agree. Run it after changing a source.
 | `battery` | Reads a badge's battery history over USB (`./battery`) |
 | `push-update` | Updates a badge over Wi-Fi |
 | `relay/` | Docker container that holds updates until a badge wakes, and the weather page. `sources/` has the Python half of each source |
+| `panel-test/` | A separate program that measures how fast the e-paper can change. [Its README](panel-test/README.md) has results |
 | `tests/` | Saved replies and what to expect from them |
 
 ## License

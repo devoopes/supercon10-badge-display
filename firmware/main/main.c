@@ -49,6 +49,7 @@ static RTC_DATA_ATTR struct {
     bool shown;          // A dashboard or message has been drawn since power-up.
     bool midnight;       // The last sleep was the nightly one (not a retry).
     int screen;          // Which location is on the panel.
+    long day;            // The local date of the last wake, in days since 1970; 0 if not known.
     int retries;         // Failed fetches in a row, for backing off.
     // The sleep timer runs off an on-chip RC oscillator that can be several percent off
     // (an hour a day). Each timer wake compares the real time slept, from NTP, with what
@@ -59,7 +60,7 @@ static RTC_DATA_ATTR struct {
 } saved;
 static bool clock_synced;
 
-// The screen the badge is on: the only one fetched, at midnight or when B selects it.
+// The screen the badge is on: the only one fetched, when B selects it. At midnight that's the start screen.
 // Kept in RTC memory through deep sleep; the choice itself is also saved in NVS so it
 // survives RESET and power loss.
 #define MAX_SCREENS 4
@@ -753,8 +754,8 @@ void app_main(void)
 
     // Button: switch to the next screen from the midnight data. No Wi-Fi, no fetch.
     // Button: B (GPIO16) goes to the next location, Menu+ (GPIO15) to the previous one,
-    // and it's fetched now. From then on it's the screen that updates at midnight; the
-    // others aren't fetched until chosen. (A and Menu- are on GPIO39/40, which can't wake
+    // and it's fetched now. It stays until midnight, when the badge goes back to its
+    // start screen. The others aren't fetched until chosen. (A and Menu- are on GPIO39/40, which can't wake
     // the chip from deep sleep.)
     if (cause == ESP_SLEEP_WAKEUP_EXT1) {
         uint64_t pins = esp_sleep_get_ext1_wakeup_status();
@@ -786,6 +787,18 @@ void app_main(void)
             ESP_LOGI(TAG, "Woke early; sleeping until midnight");
             sleep_now(until_midnight(now, saved.utc_offset));
         }
+    }
+
+    // Each new day starts on the badge's own screen. A retry on the same day keeps the one that was chosen.
+    if (now > 1767225600) {
+        long today = (long)((now + saved.utc_offset) / 86400);
+        if (cause == ESP_SLEEP_WAKEUP_TIMER && saved.day && today != saved.day && saved.screen != DEFAULT_SCREEN - 1) {
+            saved.screen = DEFAULT_SCREEN - 1;
+            store_screen(saved.screen);
+            memset(&cache, 0, sizeof(cache));
+            ESP_LOGI(TAG, "New day: back to %s", sites[saved.screen]->name);
+        }
+        saved.day = today;
     }
 
     char *response = heap_caps_malloc(RESPONSE_LIMIT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

@@ -218,7 +218,7 @@ An extra is what a place shows in the corner of the `ridge` layout: the moon, th
 | What config.yaml accepts | `tools/badge_config.py`, and explain it in `config.example.yaml` |
 | How screens look | `firmware/layouts/`: one file per layout. Then `./screen -l <layout> all` |
 | Icons, text and the red rules, shared by all layouts | `firmware/main/render.c` |
-| The weather page | `relay/page.html` (layout), `relay/website.py` (data) |
+| The weather page | `relay/page.html` (layout), `relay/website.py` (data), `relay/extras.py` (tides, lakes, adjusted lows; the same rules as the badge) |
 | The e-paper panel | `firmware/main/panel.c`. Needs testing on a real badge; say which panel type |
 | Updates over Wi-Fi | `relay/relay.py`, `firmware/main/update.c`, `push-update`. A mistake here can cut off a badge that nobody can reach by cable, so test a good update *and* a bad one (`--fail`) |
 
