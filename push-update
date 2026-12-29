@@ -21,7 +21,7 @@ import badge_config  # noqa: E402
 
 PRIVATE = badge_config.config_path().parent
 IDF = Path(os.environ.get("IDF_PATH", Path.home() / "esp/esp-idf-v5.5.2"))
-IDF_ENV = Path.home() / ".espressif/python_env/idf5.5_py3.12_env"
+IDF_ENV = badge_config.IDF_ENV
 PORT = 3139
 APP, SLOT = "billboard_weather_standalone.bin", 0x300000
 KEYS = PRIVATE / "update-keys.json"

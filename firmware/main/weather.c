@@ -2,7 +2,6 @@
 
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
 
@@ -160,45 +159,14 @@ float air_parse(const char *json)
     return worst;
 }
 
-void tides_url(char *out, size_t size, const char *station, time_t now)
-{
-    struct tm t;
-    char day[16];
-    gmtime_r(&now, &t);
-    strftime(day, sizeof(day), "%Y%m%d", &t);
-    snprintf(out, size, "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&interval=hilo"
-             "&datum=MLLW&units=english&time_zone=gmt&format=json&station=%s&begin_date=%s&range=72", station, day);
-}
-
-// "2026-12-29 09:52", in UTC. 0 if it isn't a time.
-static time_t utc_time(const char *s)
+time_t utc_time(const char *s)
 {
     int year, month, day, hour, minute;
-    if (sscanf(s, "%4d-%2d-%2d %2d:%2d", &year, &month, &day, &hour, &minute) != 5) return 0;
+    if (sscanf(s, "%4d-%2d-%2d%*c%2d:%2d", &year, &month, &day, &hour, &minute) != 5) return 0;
     // Days since 1970, counting years from March so that a leap day comes last.
     if (month < 3) { month += 12; year--; }
     long days = 365L * year + year / 4 - year / 100 + year / 400 + (153 * (month - 3) + 2) / 5 + day - 1 - 719468;
     return (time_t)days * 86400 + hour * 3600 + minute * 60;
-}
-
-bool tides_parse(const char *json, time_t now, tide_t out[TIDES])
-{
-    memset(out, 0, TIDES * sizeof(*out));
-    cJSON *root = cJSON_Parse(json);
-    int count = 0;
-    const cJSON *item;
-    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "predictions")) {
-        const cJSON *at = cJSON_GetObjectItemCaseSensitive(item, "t"), *feet = cJSON_GetObjectItemCaseSensitive(item, "v"),
-                    *type = cJSON_GetObjectItemCaseSensitive(item, "type");
-        if (!cJSON_IsString(at) || !cJSON_IsString(feet) || !cJSON_IsString(type)) break;
-        char *end;
-        tide_t tide = {utc_time(at->valuestring), strtof(feet->valuestring, &end), type->valuestring[0] == 'H'};
-        if (!tide.at || end == feet->valuestring) break;
-        if (tide.at > now && count < TIDES) out[count++] = tide;
-    }
-    cJSON_Delete(root);
-    if (count < TIDES) memset(out, 0, TIDES * sizeof(*out));
-    return count == TIDES;
 }
 
 // The US EPA's names, shortened to fit.

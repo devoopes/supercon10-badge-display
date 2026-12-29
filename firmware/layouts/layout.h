@@ -10,7 +10,7 @@ struct layout {
     void (*draw)(canvas_t *, const weather_t *, const status_t *, const alerts_t *alerts, time_t now,
                  const dashboard_info_t *);
     bool air;  // Shows air quality, which takes the badge one more download.
-    bool tides;  // Shows tides, at places with a tide station. One more download too.
+    bool extra;  // Shows the place's extra (see extras/), which may take a download too.
 };
 
 // Shared pieces, in render.c --------------------------------------------------------------------

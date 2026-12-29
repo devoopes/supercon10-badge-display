@@ -33,6 +33,7 @@
 #include "battery_log.h"
 #include "update.h"
 #include "render.h"
+#include "extra.h"
 #include "nvs.h"
 
 // Fetch once at boot, then every night just after local midnight; retry after failures.
@@ -673,12 +674,12 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
         result = ESP_OK;
     }
 
-    if (data->valid && BADGE_LAYOUT.tides && loc->tide_station) {
-        tides_url(url, sizeof(url), loc->tide_station, now);
-        result = https_get(url, response, RESPONSE_LIMIT, &used);
-        bool read = result == ESP_OK && tides_parse(response, now, data->weather.tide);
-        ESP_LOGI(TAG, "%s tides: %s, parsed %d", loc->name, esp_err_to_name(result), read);
-        result = ESP_OK;
+    for (int part = 0; data->valid && BADGE_LAYOUT.extra && loc->extra->url
+                       && loc->extra->url(part, url, sizeof(url), loc->extra_options, now); part++) {
+        esp_err_t got = https_get(url, response, RESPONSE_LIMIT, &used);
+        bool read = got == ESP_OK && loc->extra->read(part, response, now, data->weather.extra);
+        data->weather.extra_known |= read;
+        ESP_LOGI(TAG, "%s extra %d: %s, parsed %d", loc->name, part, esp_err_to_name(got), read);
     }
 
     // The status box is independent: a failure shows as "status unavailable" in red.

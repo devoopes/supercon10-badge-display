@@ -1,6 +1,6 @@
 // Ridge: today's temperatures large, and the next 24 hours as a mountain range against the sky.
 #include "layout.h"
-#include "meteors.h"
+#include "extra.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -163,7 +163,7 @@ static void ridge(canvas_t *cv, const weather_t *w, const dashboard_info_t *info
     }
 }
 
-// The strip under the mountains: warnings on red, or a quiet line on black.
+// The strip under the mountains: warnings on red, a chance of snow on black, or nothing at all.
 static void band(canvas_t *cv, const weather_t *w, const alerts_t *home, const dashboard_info_t *info)
 {
     enum { ITEMS = 4, ITEM = 96 };
@@ -185,8 +185,9 @@ static void band(canvas_t *cv, const weather_t *w, const alerts_t *home, const d
     bool known = false;
     int wet = -1;
     for (int i = 0; i < w->hours; i++) {
-        if (!isnan(w->hour_probability[i]) || !isnan(w->hour_precipitation[i])) known = true;
-        if (wet < 0 && (w->hour_probability[i] >= 10 || w->hour_precipitation[i] >= 0.005f)) wet = i;
+        float chance = w->hour_probability[i], inches = w->hour_precipitation[i];
+        if (!isnan(chance) || !isnan(inches)) known = true;
+        if (wet < 0 && (isnan(chance) ? inches >= 0.005f : chance >= 30)) wet = i;
     }
     const char *kind = snow_weather(w) ? "rain or snow" : "rain";
     if (!count && wet >= 0) {
@@ -200,10 +201,9 @@ static void band(canvas_t *cv, const weather_t *w, const alerts_t *home, const d
         snow_days(w, days, sizeof(days));
         snprintf(item[count++], ITEM, "CHANCE OF SNOW %s", days);
     }
-    if (!count) {
-        if (known) snprintf(item[count++], ITEM, "No %s expected in the next 24 hours", kind);
-        else snprintf(item[count++], ITEM, "Rain and snow forecast unavailable");
-    }
+    if (!count && !known) snprintf(item[count++], ITEM, "Rain and snow forecast unavailable");
+    canvas_fill(cv, 0, GROUND, CANVAS_WIDTH - 1, BAND, red ? INK_RED : INK_BLACK);
+    if (!count) return;
     static const font_t *const sizes[] = {&font_b21, &font_b18, &font_b16, &font_b14};
     const font_t *font = sizes[0];
     for (int fits = 0; !fits && count; count -= !fits) {  // Leaves out the last item if even the smallest is too wide.
@@ -215,7 +215,6 @@ static void band(canvas_t *cv, const weather_t *w, const alerts_t *home, const d
         for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]) && !fits; i++)
             fits = canvas_text_width(font = sizes[i], text) <= RIGHT - LEFT;
     }
-    canvas_fill(cv, 0, GROUND, CANVAS_WIDTH - 1, BAND, red ? INK_RED : INK_BLACK);
     if (!red) {
         canvas_fill(cv, LEFT, GROUND, RIGHT, GROUND, INK_WHITE);
         if (snow == SNOW_NONE) font = &font_b16;
@@ -298,68 +297,6 @@ static void nearby(canvas_t *cv, const weather_t *w, const alerts_t *alerts, con
         canvas_text(cv, GUSTS, y + 5, text, windy ? &font_b15 : &font_r15, windy ? INK_RED : INK_BLACK, ALIGN_CENTER);
     }
     canvas_line(cv, 616, TOP + 2, 616, 568, 1, INK_BLACK);
-}
-
-// One moon date: the next new moon, or during a new moon the next full one. Then the next meteor shower.
-static void moon_and_meteors(canvas_t *cv, const weather_t *w, time_t now)
-{
-    enum { X = 632, TOP = 453, METEORS = 508 };
-    char text[48];
-    moon_t moon;
-    moon_compute(now, &moon);
-    moon_event_t wanted = strcmp(moon.name, moon_event_name(MOON_NEW)) ? MOON_NEW : MOON_FULL;
-    canvas_text(cv, X, TOP, "MOON", &font_b14, INK_BLACK, ALIGN_LEFT);
-    for (int i = 0; i < 4; i++) {
-        if (moon.next_event[i] != wanted) continue;
-        struct tm t = local(w, moon.next_time[i]);
-        strftime(text, sizeof(text), "%a %b %d", &t);
-        canvas_text(cv, X, TOP + 21, moon_event_name(wanted), &font_r15, INK_BLACK, ALIGN_LEFT);
-        canvas_text(cv, RIGHT, TOP + 21, text, &font_b15, INK_BLACK, ALIGN_RIGHT);
-        break;
-    }
-    canvas_fill(cv, X, METEORS - 9, RIGHT, METEORS - 9, INK_BLACK);
-    meteor_shower_t shower;
-    meteors_next(now, w->utc_offset, &shower);
-    struct tm evening = local(w, shower.evening), today = local(w, now);
-    bool tonight = evening.tm_year == today.tm_year && evening.tm_yday == today.tm_yday;
-    int ink = tonight ? INK_RED : INK_BLACK;
-    canvas_text(cv, X, METEORS, "METEOR SHOWER", &font_b14, INK_BLACK, ALIGN_LEFT);
-    canvas_text(cv, X, METEORS + 21, shower.name, &font_r15, ink, ALIGN_LEFT);
-    if (tonight) strcpy(text, "Tonight");
-    else strftime(text, sizeof(text), "%a %b %d", &evening);
-    canvas_text(cv, RIGHT, METEORS + 21, text, &font_b15, ink, ALIGN_RIGHT);
-    snprintf(text, sizeof(text), "Up to %d an hour  " BULLET "  moon %d%% lit", shower.rate, (int)lround(shower.moon_lit * 100));
-    canvas_text(cv, X, METEORS + 42, text, &font_r12, INK_BLACK, ALIGN_LEFT);
-}
-
-// At places by the sea, instead of the moon and meteors: the next four high and low tides.
-static void tides(canvas_t *cv, const weather_t *w, time_t now, const dashboard_info_t *info)
-{
-    enum { X = 632, TOP = 453, ROW = 23, TIME = 846 };
-    char text[48], clock[16];
-    canvas_text(cv, X, TOP, "TIDES", &font_b14, INK_BLACK, ALIGN_LEFT);
-    canvas_text(cv, RIGHT, TOP + 2, info->location->tide_name, &font_r12, INK_BLACK, ALIGN_RIGHT);
-    if (!w->tide[0].at) {
-        canvas_text(cv, X, TOP + 26, "Tide times unavailable", &font_r15, INK_BLACK, ALIGN_LEFT);
-        return;
-    }
-    struct tm today = local(w, now);
-    for (int i = 0; i < TIDES; i++) {
-        const tide_t *tide = &w->tide[i];
-        int y = TOP + 23 + i * ROW;
-        const font_t *font = tide->high ? &font_b17 : &font_r17;
-        for (int k = 0; k < 7; k++)  // Up for high, down for low.
-            canvas_fill(cv, X + 7 - k, y + (tide->high ? 6 + k : 12 - k), X + 7 + k, y + (tide->high ? 6 + k : 12 - k), INK_BLACK);
-        canvas_text(cv, X + 24, y, tide->high ? "High" : "Low", font, INK_BLACK, ALIGN_LEFT);
-        struct tm t = local(w, tide->at);
-        clock_text(clock, sizeof(clock), &t);
-        *text = 0;
-        if (t.tm_yday != today.tm_yday) strftime(text, sizeof(text), "%a ", &t);
-        strcat(text, clock);
-        canvas_text(cv, TIME, y, text, font, INK_BLACK, ALIGN_RIGHT);
-        value(text, sizeof(text), tide->feet, " ft", 1);
-        canvas_text(cv, RIGHT, y, text, font, INK_BLACK, ALIGN_RIGHT);
-    }
 }
 
 // Two peaks, 40 wide and 26 high, standing on y. With snow, the tops are white.
@@ -447,10 +384,9 @@ static void draw(canvas_t *cv, const weather_t *w, const status_t *status, const
     band(cv, w, alerts, info);
     next_6_days(cv, w, info);
     nearby(cv, w, alerts + 1, info);
-    if (info->location->tide_station) tides(cv, w, now, info);
-    else moon_and_meteors(cv, w, now);
+    info->location->extra->draw(cv, 632, 453, RIGHT, w, info->location->extra_options, now);
     status_box(cv, status, w, now, info);
     footer(cv, info);
 }
 
-const layout_t layout_ridge = {.draw = draw, .air = true, .tides = true};
+const layout_t layout_ridge = {.draw = draw, .air = true, .extra = true};

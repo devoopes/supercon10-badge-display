@@ -17,6 +17,31 @@ These are drawn by the badge's own code on a Mac, from live data on 2026-12-23, 
 
 **Want to add your state's roads or your city's trains?** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Start here
+
+To put this on your badge you need a Mac or Linux computer, a USB-C cable that carries data, the name and password
+of a 2.4 GHz Wi-Fi network, and about 4 GB of free space.
+
+1. **Get ESP-IDF v5.5.2**, Espressif's tools for this chip. On a Mac, first `brew install cmake ninja dfu-util`
+   ([other systems](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/get-started/linux-macos-setup.html)).
+   Use this exact folder, because the preview tools look there:
+
+   ```bash
+   git clone -b v5.5.2 --depth 1 --recursive --shallow-submodules https://github.com/espressif/esp-idf.git ~/esp/esp-idf-v5.5.2
+   ```
+
+   ```bash
+   ~/esp/esp-idf-v5.5.2/install.sh esp32s3
+   ```
+
+2. **Make your `config.yaml`:** see [Settings](#settings).
+3. **Turn on the leak check** if you might commit anything: `git config core.hooksPath tools/hooks`
+4. **Look at your screen on the computer:** `./screen -l ridge <place>`
+5. **[Build](#build)** it, then **[flash](#flash-a-badge)** it.
+
+Using [Claude Code](https://claude.com/claude-code)? Start it in this folder and say "help me set up my badge".
+[`CLAUDE.md`](CLAUDE.md) tells it how.
+
 ## Settings
 
 Everything about your badges is in one file, `config.yaml`: Wi-Fi, places, and which badge shows
@@ -69,9 +94,13 @@ Every screen has: the next 24 hours, today plus 6 days, regional highs/lows for 
 places, the moon phase and the next four phases, and a status box at the bottom with a phone
 number to call and check.
 
-Near the sea, add `tides` to a place in `config.yaml`, with a station from
-[NOAA's tide map](https://tidesandcurrents.noaa.gov). The `ridge` layout then shows the next four high
-and low tides there, instead of the new moon and meteor shower dates.
+The corner of the `ridge` layout is a module, chosen for each place with `extra` in `config.yaml`:
+
+| `kind` | Shows |
+| --- | --- |
+| `moon` (the default) | The next new or full moon, and the next major meteor shower |
+| `tides` | The next four high and low tides, at a station from [NOAA's tide map](https://tidesandcurrents.noaa.gov) |
+| `lake` | One of the Great Lakes: water temperature, and the highest waves today, tomorrow and later in the week. 4 feet or more is red |
 
 | Status box | `kind` | Shows |
 | --- | --- | --- |
@@ -379,7 +408,7 @@ first.
 3. Flash, with your badge's name and port:
 
    ```bash
-   esptool --chip esp32s3 --port /dev/cu.usbmodem2101 --before no_reset --after no_reset write-flash 0x0 firmware/build-kitchen/kitchen-full.bin
+   esptool.py --chip esp32s3 --port /dev/cu.usbmodem2101 --before no_reset --after no_reset write_flash 0x0 firmware/build-kitchen/kitchen-full.bin
    ```
 
 4. Press **RESET**. The automatic reset after flashing doesn't work on this board.
@@ -389,7 +418,14 @@ connection drops during refreshes and while the badge sleeps; that's normal.
 
 ## Build
 
-Needs ESP-IDF v5.5.2 and a `config.yaml` (see [Settings](#settings)). Name the badge to build:
+Needs ESP-IDF v5.5.2 (see [Start here](#start-here)) and a `config.yaml` (see [Settings](#settings)). In each new
+terminal window, first turn on ESP-IDF:
+
+```bash
+. ~/esp/esp-idf-v5.5.2/export.sh
+```
+
+Then name the badge to build:
 
 ```bash
 cd firmware && idf.py -B build-kitchen -DBADGE=kitchen build
@@ -401,7 +437,7 @@ you meant. Give each badge its own `build-` folder.
 Then make one file to flash:
 
 ```bash
-cd firmware/build-kitchen && esptool --chip esp32s3 merge_bin -o kitchen-full.bin --flash_mode dio --flash_freq 80m --flash_size 8MB 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0xe000 ota_data_initial.bin 0x10000 billboard_weather_standalone.bin
+cd firmware/build-kitchen && esptool.py --chip esp32s3 merge_bin -o kitchen-full.bin --flash_mode dio --flash_freq 80m --flash_size 8MB 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0xe000 ota_data_initial.bin 0x10000 billboard_weather_standalone.bin
 ```
 
 For a badge with a relay, `./push-update usb kitchen` does both steps and turns on updates over Wi-Fi.
@@ -451,6 +487,7 @@ Python, and checks that they agree. Run it after changing a source.
 | CTA 'L' | CTA Customer Alerts API (no key) |
 | Moon | Calculated on the badge |
 | Overnight lows | Open-Meteo, or `low_model` in `config.yaml`: your own correction, learned from a thermometer near you |
+| Great Lakes | Waves: Open-Meteo marine forecast. Water: NOAA GLERL satellite analysis (GLSEA), usually two days old |
 | Tides | NOAA tide predictions, `api.tidesandcurrents.noaa.gov` (no key). Heights are above mean lower low water, like printed tide tables |
 | Meteor showers | Calculated on the badge. Nine major annual showers, peak positions and rates from the [International Meteor Organization](https://www.imo.net) calendars. The rate is the best case under a perfect dark sky; the date is the evening the peak night starts, in red ("Tonight") on the day. |
 

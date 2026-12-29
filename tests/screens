@@ -63,8 +63,13 @@ def tides(*heights, start=START):
                                         "type": "L" if i % 2 else "H"} for i, h in enumerate(heights)]})
 
 
+def waves(*feet, start=START):
+    return json.dumps({"daily": {"time": [start + 86400 * i for i in range(7)], "wave_height_max": feet}})
+
+
+WATER = "time,latitude,longitude,sst\nUTC,degrees_north,degrees_east,degree_C\n2026-12-27T12:00:00Z,41.90,-87.55,5.53\n"
 LONG = ("Winter Weather Advisory", "Blizzard Warning", "High Wind Warning")
-# name: place, forecast, status reply, alerts for home and nearby, air quality, time, supply in millivolts, tides
+# name: place, forecast, status reply, alerts for home and nearby, air quality, time, supply in millivolts, replies for the extra
 SITUATIONS = {
     "calm": ("tahoe", forecast(), ROAD, [alerts()] * 4, AIR % 20, START + 120, 4000),
     "storm": ("tahoe", forecast(44, 33, 100, 4.6, 0, 60, 95), RESTRICTED, [alerts("Flood Watch")] * 4, AIR % 60, START + 120, 5000),
@@ -76,19 +81,24 @@ SITUATIONS = {
     "nothing answers": ("tahoe", without_numbers(forecast()), "", [""] * 4, "", START + 120, -1),
     "no tides": ("santa-monica", forecast(70, 50), saved("la_metro/stopped-here.json"), [""] * 4, AIR % 80, START + 120, 5000),
     "metro": ("santa-monica", forecast(70, 50, 20, 0.1, 0, 12, 61), saved("la_metro/stopped-here.json"), [""] * 4, AIR % 80, START + 40000, 5000, tides(4.6, 2.1, 7.2, -1.9, 4.4, 0.3, 5.1)),
-    "cta": ("loop", forecast(34, 20, 60, 0.3, 2.1, 35, 73), saved("cta/none.json"), [""] * 4, AIR % 110, START + 40000, 5000),
+    "cta": ("loop", forecast(34, 20, 60, 0.3, 2.1, 35, 73), saved("cta/none.json"), [""] * 4, AIR % 110, START + 40000, 5000,
+            waves(0.6, 4.2, 2.3, 1.2, 12.6, None, 3), WATER),
+    "lake, half missing": ("loop", forecast(34, 20), saved("cta/none.json"), [""] * 4, AIR % 40, START + 40000, 5000, "", WATER),
+    "lake, no water": ("loop", forecast(34, 20), saved("cta/none.json"), [""] * 4, AIR % 40, START + 40000, 5000,
+                       waves(1, None, None, None, None, None, None), "Error"),
 }
 
 
 def draw(layout, name, folder):
-    place, weather, status, warned, air, now, supply, *sea = SITUATIONS[name]
+    place, weather, status, warned, air, now, supply, *extras = SITUATIONS[name]
     folder = Path(folder, f"{layout}-{name}".replace(" ", "-"))
     folder.mkdir()
-    files = {"forecast": json.dumps(weather), "status": status, "air": air, "tides": "".join(sea), **{f"alerts-{i}": a for i, a in enumerate(warned)}}
+    files = {"forecast": json.dumps(weather), "status": status, "air": air, **{f"alerts-{i}": a for i, a in enumerate(warned)},
+             **{f"extra-{i}": e for i, e in enumerate(extras)}}
     for file, text in files.items():
         (folder / file).write_text(text)
     path = lambda file: str(folder / file)
-    run = subprocess.run([HOST / "screens_test", "--layout", layout, "--air", path("air"), "--tides", path("tides"), place, path("forecast"), path("status"),
+    run = subprocess.run([HOST / "screens_test", "--layout", layout, "--air", path("air"), *(p for i in range(len(extras)) for p in ("--extra", path(f"extra-{i}"))), place, path("forecast"), path("status"),
                           path("out.ppm"), str(now), str(supply), "2", "3", *(path(f"alerts-{i}") for i in range(4))],
                          capture_output=True, text=True)
     if run.returncode:

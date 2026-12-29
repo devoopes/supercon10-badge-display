@@ -50,7 +50,9 @@ places:
       - {name: Malibu, detail: [Coast], at: [34.0259, -118.7798], elevation_m: 10}
       - {name: Pasadena, detail: ["{ft}"], at: [34.1478, -118.1445], elevation_m: 263}
       - {name: Los Angeles, detail: [Downtown], at: [34.0522, -118.2437], elevation_m: 89}
-    tides: {station: 9410840, name: Santa Monica Pier}   # Optional, near the sea: a station from tidesandcurrents.noaa.gov
+    # Optional: what the corner of the ridge layout shows. kind: moon (the default), tides or lake.
+    # For tides, near the sea: a station from tidesandcurrents.noaa.gov, and its name for the screen.
+    extra: {kind: tides, station: 9410840, name: Santa Monica Pier}
     heat_f: 90
     status:
       kind: la_metro
@@ -66,6 +68,8 @@ places:
       - {name: Evanston, detail: [North Shore], at: [42.0451, -87.6877], elevation_m: 183}
       - {name: O'Hare, detail: [Airport], at: [41.9786, -87.9048], elevation_m: 204}
       - {name: Midway, detail: [Airport], at: [41.7868, -87.7522], elevation_m: 188}
+    # A Great Lake's waves and water temperature, at a point on the water.
+    extra: {kind: lake, latitude: 41.90, longitude: -87.55, name: Lake Michigan}
     heat_f: 90
     status:
       kind: cta

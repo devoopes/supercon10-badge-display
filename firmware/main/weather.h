@@ -5,18 +5,12 @@
 #define WEATHER_HOURS 24
 #define WEATHER_DAYS 7
 #define WEATHER_REGIONS 3
-#define TIDES 4
+#define EXTRA_BYTES 128
 
 typedef struct {
     float high, low, probability, snow, gusts;
     int code;
 } region_t;
-
-typedef struct {
-    time_t at;
-    float feet;  // Above the average of each day's lower low tide, like printed tide tables.
-    bool high;
-} tide_t;
 
 // Missing values from the provider are NAN so they render as "--", never as zero.
 typedef struct {
@@ -34,7 +28,8 @@ typedef struct {
     float humidity_low, humidity_high;  // Percent, over the next 24 hours.
     float wind_direction;   // Degrees the wind mostly comes from today: 90 is east.
     float air_quality;      // Worst US air quality index in the next 24 hours; NAN until air_parse().
-    tide_t tide[TIDES];     // The next high and low tides; at is 0 until tides_parse().
+    bool extra_known;       // Whether the place's extra (see extras/) read its download
+    _Alignas(8) unsigned char extra[EXTRA_BYTES];  // What it read
     region_t region[WEATHER_REGIONS];  // Today's forecast for each regional location.
 } weather_t;
 
@@ -58,10 +53,7 @@ void correct_lows(weather_t *, const low_model_t *);
 #define AIR_PATH_FORMAT "/v1/air-quality?latitude=%.*s&longitude=%.*s&hourly=us_aqi&forecast_hours=24"
 float air_parse(const char *json);
 const char *air_description(float index);
-// NOAA's predicted high and low tides at a station, for the three days (UTC) from now.
-void tides_url(char *out, size_t size, const char *station, time_t now);
-// Fills in the next tides after now, or none if the reply is unreadable or has too few.
-bool tides_parse(const char *json, time_t now, tide_t out[TIDES]);
+time_t utc_time(const char *);  // "2026-12-29 09:52" or "2026-12-29T09:52:00Z"; 0 if it isn't a time
 const char *weather_description(int code);
 // Short zone name for the forecast's UTC offset, falling back to the provider's.
 const char *weather_zone(const weather_t *);

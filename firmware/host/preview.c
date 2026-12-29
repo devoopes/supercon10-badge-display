@@ -2,7 +2,7 @@
 // Usage: preview <location> forecast.json status.(html|json) out.ppm [unix_time] [supply_mv]
 //                [screen screens] [alerts.json x4: home, then regions]
 //        preview urls <location>   prints the forecast URL, status URL and 4 alert URLs, air quality URL and
-//                                  tides URL ("-" = none), one per line, exactly as the badge builds them. Used by ../../screen.
+//                                  any extra URLs ("-" = none), one per line, exactly as the badge builds them. Used by ../../screen.
 //        preview list              prints each place's name
 // Places come from config.yaml, by their name or an alias.
 #include <math.h>
@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "render.h"
+#include "extra.h"
 #include "places.h"  // Written by badge-config.
 #include "alerts.h"
 
@@ -52,17 +53,17 @@ int main(int argc, char **argv)
         int latitude = (int)strcspn(loc->latitudes, ","), longitude = (int)strcspn(loc->longitudes, ",");
         printf("https://air-quality-api.open-meteo.com" AIR_PATH_FORMAT "\n", latitude, loc->latitudes, longitude,
                loc->longitudes);
-        char tides[320] = "-";
-        if (loc->tide_station) tides_url(tides, sizeof(tides), loc->tide_station, time(NULL));
-        puts(tides);
+        char extra[768];
+        for (int i = 0; loc->extra->url && loc->extra->url(i, extra, sizeof(extra), loc->extra_options, time(NULL)); i++) puts(extra);
         return 0;
     }
     const layout_t *layout = layout_names[0].layout;
     float air = NAN;
-    const char *tides = NULL;
+    const char *extra[8];  // One reply for each part, in order.
+    int parts = 0;
     while (argc > 2 && !strncmp(argv[1], "--", 2)) {
         if (!strcmp(argv[1], "--air")) air = air_parse(slurp(argv[2]));
-        else if (!strcmp(argv[1], "--tides")) tides = slurp(argv[2]);
+        else if (!strcmp(argv[1], "--extra") && parts < 8) extra[parts++] = slurp(argv[2]);
         else if (!strcmp(argv[1], "--layout")) {
             layout = NULL;
             for (unsigned i = 0; i < sizeof(layout_names) / sizeof(layout_names[0]); i++)
@@ -72,7 +73,7 @@ int main(int argc, char **argv)
         argv += 2;
     }
     if (argc < 5 || !layout) {
-        fprintf(stderr, "usage: %s [--layout NAME] [--air air.json] [--tides tides.json] <location> forecast.json status out.ppm [time] [mv] [screen screens] "
+        fprintf(stderr, "usage: %s [--layout NAME] [--air air.json] [--extra reply]... <location> forecast.json status out.ppm [time] [mv] [screen screens] "
                         "[alerts x4]\n", argv[0]);
         return 2;
     }
@@ -86,7 +87,7 @@ int main(int argc, char **argv)
     dashboard_info_t info = {loc, argc > 6 ? atoi(argv[6]) : -1, argc > 7 ? atoi(argv[7]) : 1,
                              argc > 8 ? atoi(argv[8]) : 1, layout};
     weather.air_quality = air;
-    if (tides) tides_parse(tides, now, weather.tide);
+    for (int i = 0; i < parts && loc->extra->read; i++) weather.extra_known |= loc->extra->read(i, extra[i], now, weather.extra);
     alerts_t alerts[1 + WEATHER_REGIONS] = {0};
     for (int i = 0; i < 1 + WEATHER_REGIONS && argc > 9 + i; i++) alerts_parse(slurp(argv[9 + i]), &alerts[i]);
     static uint8_t black[CANVAS_PLANE_BYTES], red[CANVAS_PLANE_BYTES];

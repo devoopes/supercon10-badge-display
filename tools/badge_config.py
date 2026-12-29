@@ -9,13 +9,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LAYOUTS = sorted(f.stem for f in (ROOT / "firmware/layouts").glob("*.c"))
-IDF_PYTHON = Path.home() / ".espressif/python_env/idf5.5_py3.12_env/bin/python"
+# ESP-IDF names this folder after the Python it was installed with. Use the newest.
+IDF_ENV = max((Path.home() / ".espressif/python_env").glob("idf5.5_py*_env"), key=lambda f: f.stat().st_mtime,
+              default=Path.home() / ".espressif/python_env/idf5.5_env")
+IDF_PYTHON = IDF_ENV / "bin/python"
 sys.path.insert(0, str(ROOT / "relay"))
 sys.dont_write_bytecode = True
 import sources  # noqa: E402  relay/sources: one module per road or train source
 
 REGIONS, MAX_SCREENS, BULLET = 3, 4, "\x80"  # 0x80 is the bullet in the badge's fonts.
 KEYCHAIN = "badge-wifi"  # The Mac Keychain service name; the account is the network's name in config.yaml.
+# What a place can show in the corner of its screen, one .c file each in firmware/extras/: its credit, and its settings.
+EXTRAS = {"moon": ("Moon: calculated on the badge", {}),
+          "tides": ("Tides: NOAA", {"station": r"[0-9A-Z]{7}", "name": r"[ -~]{1,30}"}),
+          "lake": ("Lake: Open-Meteo, NOAA GLERL", {"latitude": r"4\d(\.\d+)?", "longitude": r"-[789]\d(\.\d+)?", "name": r"[ -~]{1,30}"})}
 LOW_MODEL = ("base", "low", "cloud", "wind", "dew", "up_to")  # In the order of low_model_t in weather.h.
 NAME = re.compile(r"[a-z0-9-]{1,31}")
 
@@ -175,7 +182,7 @@ def check_place(name, item):
     where = f"places, {name}"
     need(NAME.fullmatch(str(name)), where, "names are up to 31 lowercase letters, digits and dashes")
     fields(item, where, ["name", "detail", "home", "nearby", "heat_f", "status"],
-           ["aliases", "web_detail", "gust_mph", "nws_alerts", "tides", "low_model"])
+           ["aliases", "web_detail", "gust_mph", "nws_alerts", "extra", "low_model"])
     fields(item["home"], f"{where}, home", ["at", "elevation_m"])
     need(isinstance(item["nearby"], list) and len(item["nearby"]) == REGIONS, where, f"nearby needs exactly {REGIONS} places")
     home, nearby = point(item["home"], f"{where}, home"), []
@@ -188,18 +195,20 @@ def check_place(name, item):
     if model is not None:
         fields(model, f"{where}, low_model", LOW_MODEL)
         model = [float(number(model[k], f"{where}, low_model, {k}", -200, 200)) for k in LOW_MODEL]
-    tides = item.get("tides")
-    if tides is not None:
-        fields(tides, f"{where}, tides", ["station", "name"])
-        need(re.fullmatch(r"[0-9A-Z]{7}", str(tides["station"])), f"{where}, tides", "station should be a NOAA tide station's ID, like 9410840")
-        tides = {"station": str(tides["station"]), "name": words(tides["name"], f"{where}, tides")[0]}
+    extra = item.get("extra", {"kind": "moon"})
+    need(isinstance(extra, dict) and extra.get("kind") in EXTRAS, f"{where}, extra", f"kind should be one of {', '.join(EXTRAS)}")
+    options = EXTRAS[extra["kind"]][1]
+    fields(extra, f"{where}, extra", ["kind", *options])
+    for key, pattern in options.items():
+        need(re.fullmatch(pattern, str(extra[key])), f"{where}, extra", f"{key} doesn't look right; config.example.yaml shows one")
+    extra = {k: str(v) for k, v in extra.items()}
     need(isinstance(item.get("nws_alerts", False), bool), where, "nws_alerts should be true or false")
     return {"name": words(item["name"], where)[0], "detail": words(item["detail"], where, home["ft"]),
             "web_detail": words(item.get("web_detail", item["detail"]), where, home["ft"]),
             "aliases": [str(a) for a in item.get("aliases", [])], "home": home, "nearby": nearby,
             "heat": number(item["heat_f"], f"{where}, heat_f", -100, 200),
             "gust": number(item.get("gust_mph", 0), f"{where}, gust_mph", 0, 300),
-            "nws_alerts": item.get("nws_alerts", False), "tides": tides, "low_model": model, "status": check_status(item["status"], f"{where}, status")}
+            "nws_alerts": item.get("nws_alerts", False), "extra": extra, "low_model": model, "status": check_status(item["status"], f"{where}, status")}
 
 
 def check(data):
@@ -263,13 +272,18 @@ def c_place(name, p):
     column = lambda key: c(",".join(q[key] for q in points))
     alerts = [c(f"{q['lat']},{q['lon']}") if p["nws_alerts"] else "NULL" for q in points]
     options = "".join(f"    {{{c(k)}, {c(','.join(v) if isinstance(v, list) else v)}}},\n" for k, v in status["options"].items())
+    extras = "".join(f"    {{{c(k)}, {c(v)}}},\n" for k, v in p["extra"].items() if k != "kind")
     model = (f"static const low_model_t {symbol(name)}_low_model = {{{', '.join(f'{v}f' for v in p['low_model'])}}};\n"
              if p["low_model"] else "")
-    last = "Tides: NOAA" if p["tides"] else "Lows: adjusted for this spot" if p["low_model"] else "Moon: calculated on the badge"
+    last = "Lows: adjusted for this spot" if p["low_model"] and p["extra"]["kind"] == "moon" else EXTRAS[p["extra"]["kind"]][0]
     return f"""
 extern const source_t source_{status['kind']};
 static const option_t {symbol(name)}_options[] = {{
 {options}    {{0}},
+}};
+extern const extra_t extra_{p['extra']['kind']};
+static const option_t {symbol(name)}_extra[] = {{
+{extras}    {{0}},
 }};
 {model}const location_t {symbol(name)} = {{
     .id = {c(name)},
@@ -281,8 +295,8 @@ static const option_t {symbol(name)}_options[] = {{
     .region_names = {{{', '.join(c(q['name']) for q in p['nearby'])}}},
     .region_details = {{{', '.join(c(bullet.join(q['detail'])) for q in p['nearby'])}}},
     .alert_points = {{{', '.join(alerts)}}},
-    .tide_station = {c(p['tides']['station']) if p['tides'] else 'NULL'},
-    .tide_name = {c(p['tides']['name']) if p['tides'] else 'NULL'},
+    .extra = &extra_{p['extra']['kind']},
+    .extra_options = {symbol(name)}_extra,
     .low_model = {f"&{symbol(name)}_low_model" if p['low_model'] else 'NULL'},
     .heat_f = {p['heat']},
     .gust_mph = {p['gust']},
