@@ -100,7 +100,7 @@ The corner of the `ridge` layout is a module, chosen for each place with `extra`
 | --- | --- |
 | `moon` (the default) | The next new or full moon, and the next major meteor shower |
 | `tides` | The next four high and low tides, at a station from [NOAA's tide map](https://tidesandcurrents.noaa.gov) |
-| `lake` | One of the Great Lakes: water temperature, and the highest waves today, tomorrow and later in the week. 4 feet or more is red |
+| `lake` | One of the Great Lakes: water temperature, and the highest waves today, tomorrow and later in the week. 4 feet or more is red. In winter it shows ice cover, and no waves when it's mostly ice |
 
 | Status box | `kind` | Shows |
 | --- | --- | --- |
@@ -487,7 +487,7 @@ Python, and checks that they agree. Run it after changing a source.
 | CTA 'L' | CTA Customer Alerts API (no key) |
 | Moon | Calculated on the badge |
 | Overnight lows | Open-Meteo, or `low_model` in `config.yaml`: your own correction, learned from a thermometer near you |
-| Great Lakes | Waves: Open-Meteo marine forecast. Water: NOAA GLERL satellite analysis (GLSEA), usually two days old |
+| Great Lakes | Waves: Open-Meteo marine forecast. Water and ice: NOAA GLERL daily analysis, usually two days old |
 | Tides | NOAA tide predictions, `api.tidesandcurrents.noaa.gov` (no key). Heights are above mean lower low water, like printed tide tables |
 | Meteor showers | Calculated on the badge. Nine major annual showers, peak positions and rates from the [International Meteor Organization](https://www.imo.net) calendars. The rate is the best case under a perfect dark sky; the date is the evening the peak night starts, in red ("Tonight") on the day. |
 

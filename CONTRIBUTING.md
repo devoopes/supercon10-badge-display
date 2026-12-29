@@ -205,7 +205,7 @@ A layout is one file in `firmware/layouts/` that draws a whole screen. Nothing e
 
 An extra is what a place shows in the corner of the `ridge` layout: the moon, the tides or a lake.
 
-1. Copy `tides.c` (one download), `lake.c` (two) or `moon.c` (which doesn't) to `firmware/extras/<kind>.c`, and rename
+1. Copy `tides.c` (one download), `lake.c` (three) or `moon.c` (which doesn't) to `firmware/extras/<kind>.c`, and rename
    `extra_...` at the bottom to `extra_<kind>`. [`extra.h`](firmware/extras/extra.h) explains the three functions.
 2. Add it to `EXTRAS` in `tools/badge_config.py`: its credit line, and a pattern for each setting.
 3. If the reply isn't what you expect, return false from `read`, and say so on the screen.
