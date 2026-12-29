@@ -20,7 +20,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "waveform.h"  // From ./get-waveform
 
 #define MENU "==== Ready. Button A: looks (E1 to E5). Button B: timing (T1 to T5). ====\n"
 static const char *TAG = "panel-test";
@@ -53,10 +52,37 @@ enum { SEL_WHITE = 0, SEL_BLACK = 1, SEL_RED = 2, SEL_HOLD = 3 };
 static spi_device_handle_t s_spi;
 static uint8_t *s_bw[2];  // [LEFT-1], [RIGHT-1]
 static uint8_t *s_red[2];
-static uint8_t s_lut_bw[400];
 
 static inline int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static inline void sleep_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
+
+// --- Short waveforms ----------------------------------------------------------
+
+// A waveform is 5 tables of 10 groups of 8 bytes: one table for each kind of pixel (the SEL_ values above), then one
+// for the common electrode, which stays at 0. A group is: the voltage in each of four phases (2 bits each, first phase
+// highest), frames in phases 1 and 2, repeats, frames in phases 3 and 4, repeats, repeats of the group. A
+// frame count of 0 hangs the controller.
+enum { REST = 0x00, TO_BLACK = 0x55, TO_WHITE = 0xAA, TO_RED = 0xFF };  // The same voltage in all four phases
+enum { GROUPS = 10, SHAKE_FRAMES = 10, DRIVE_FRAMES = 23 };
+static uint8_t s_short[400], s_strong[400], s_no_red[400];
+
+static void set_group(uint8_t *waveform, int table, int group, uint8_t level, uint8_t frames) {
+  const uint8_t bytes[8] = {level, frames, frames, 1, frames, frames, 1, 3};
+  memcpy(waveform + (table * GROUPS + group) * 8, bytes, 8);
+}
+
+// First a shake back and forth, which frees the particles. Then black and white are driven for `drive` groups, and
+// rest for the others. `red` drives red pixels to the end, because red is the slowest.
+static void make_waveform(uint8_t *waveform, int drive, uint8_t red) {
+  static const uint8_t shake[4] = {[SEL_WHITE] = 0x66, [SEL_BLACK] = 0x99, [SEL_RED] = 0xEE, [SEL_HOLD] = REST};
+  const uint8_t target[4] = {[SEL_WHITE] = TO_WHITE, [SEL_BLACK] = TO_BLACK, [SEL_RED] = red, [SEL_HOLD] = REST};
+  for (int table = 0; table < 4; table++) {
+    set_group(waveform, table, 0, red == TO_BLACK && table == SEL_RED ? shake[SEL_BLACK] : shake[table], SHAKE_FRAMES);
+    for (int g = 1; g < GROUPS; g++)
+      set_group(waveform, table, g, table == SEL_RED || g <= drive ? target[table] : REST, DRIVE_FRAMES);
+  }
+  for (int g = 0; g < GROUPS; g++) set_group(waveform, 4, g, REST, 1);
+}
 
 // --- SPI ---------------------------------------------------------------------
 
@@ -371,17 +397,6 @@ static void t_pulls(const char *name, int label, const uint8_t *waveform,
 // the idle groups 5-9, and gives the hold table (3) the same frame counts at
 // ground, so all tables stay in step.
 
-static uint8_t s_lut_strong[400];
-
-static void build_strong_lut(void) {
-  memcpy(s_lut_strong, LUT_B_BASE, sizeof(s_lut_strong));
-  for (int g = 5; g < 10; g++) {
-    for (int t = 0; t < 2; t++)
-      memcpy(s_lut_strong + t * 80 + g * 8, LUT_B_BASE + t * 80 + 1 * 8, 8);
-    memcpy(s_lut_strong + 3 * 80 + g * 8, LUT_B_BASE + 3 * 80 + 1 * 8, 8);
-  }
-}
-
 // Clean with `cleans` white pulls, then draw the card; panel stays powered.
 static void e_clean_then_card(const char *name, int label,
                               const uint8_t *waveform, int cleans) {
@@ -431,22 +446,22 @@ static void e_square(const char *name, int label, const uint8_t *waveform,
 static void run_looks(void) {
   gpio_set_level(PIN_LED, 0);
   printf("\n==== Looks: E1 to E5 ====\n");
-  // E1: base waveform, clean then card.         Label: 1 bar
-  e_clean_then_card("E1", 1, LUT_B_BASE, 6);
+  // E1: short waveform, clean then card.         Label: 1 bar
+  e_clean_then_card("E1", 1, s_short, 6);
   sleep_ms(4000);
   // E2: strong waveform, clean then card.       Label: 2 bars
-  e_clean_then_card("E2", 2, s_lut_strong, 6);
+  e_clean_then_card("E2", 2, s_strong, 6);
   sleep_ms(4000);
-  // E3: square, base waveform, 1 pull/step.     Label: 3 bars (bottom row)
-  e_square("E3", 3, LUT_B_BASE, 1);
+  // E3: square, short waveform, 1 pull/step.     Label: 3 bars (bottom row)
+  e_square("E3", 3, s_short, 1);
   sleep_ms(3000);
-  // E4: square, base waveform, 2 pulls/step.    Label: 4 bars
-  e_clean_then_card("E4c", 4, LUT_B_BASE, 6);
-  e_square("E4", 4, LUT_B_BASE, 2);
+  // E4: square, short waveform, 2 pulls/step.    Label: 4 bars
+  e_clean_then_card("E4c", 4, s_short, 6);
+  e_square("E4", 4, s_short, 2);
   sleep_ms(3000);
   // E5: square, strong waveform, 1 pull/step.   Label: 5 bars
-  e_clean_then_card("E5c", 5, s_lut_strong, 6);
-  e_square("E5", 5, s_lut_strong, 1);
+  e_clean_then_card("E5c", 5, s_strong, 6);
+  e_square("E5", 5, s_strong, 1);
   printf(MENU);
   gpio_set_level(PIN_LED, 1);
 }
@@ -456,13 +471,13 @@ static void run_timing(void) {
   printf("\n==== Timing: T1 to T5 ====\n");
   t_full("T1", 1, NULL, 120000);
   sleep_ms(2000);
-  t_full("T2", 2, LUT_B_BASE, 20000);
+  t_full("T2", 2, s_short, 20000);
   sleep_ms(2000);
-  t_pulls("T3", 3, LUT_B_BASE, false);
+  t_pulls("T3", 3, s_short, false);
   sleep_ms(2000);
-  t_pulls("T4", 4, LUT_B_BASE, true);
+  t_pulls("T4", 4, s_short, true);
   sleep_ms(2000);
-  t_pulls("T5", 5, s_lut_bw, false);
+  t_pulls("T5", 5, s_no_red, false);
   sleep_ms(2000);
   ESP_LOGI(TAG, "cleanup: OTP update to a plain frame");
   fill_all(SEL_WHITE);
@@ -573,13 +588,11 @@ void app_main(void) {
     assert(s_bw[h] && s_red[h]);
   }
 
-  // T5's waveform: the red table (2) replaced by the black one (1).
-  memcpy(s_lut_bw, LUT_B_BASE, sizeof(s_lut_bw));
-  memcpy(s_lut_bw + 2 * 80, LUT_B_BASE + 1 * 80, 80);
-
   ESP_LOGI(TAG, "busy1=%d busy2=%d", gpio_get_level(PIN_BUSY1),
            gpio_get_level(PIN_BUSY2));
-  build_strong_lut();
+  make_waveform(s_short, 4, TO_RED);
+  make_waveform(s_strong, 9, TO_RED);
+  make_waveform(s_no_red, 4, TO_BLACK);
   printf(MENU);
 
   for (;;) {

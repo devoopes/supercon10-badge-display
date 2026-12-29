@@ -21,27 +21,20 @@ It replaces what's on the badge, and puts nothing back. To get the weather back,
    . ~/esp/esp-idf-v5.5.2/export.sh
    ```
 
-2. In this folder, get the short waveform. It comes from Hackaday's badge repo, which had no license when this was
-   written, so it isn't copied here:
-
-   ```bash
-   ./get-waveform
-   ```
-
-3. Build it:
+2. In this folder, build it:
 
    ```bash
    idf.py build
    ```
 
-4. Hold **BOOT**, press and release **RESET**, release **BOOT**. Then flash it, with your badge's port, and press
+3. Hold **BOOT**, press and release **RESET**, release **BOOT**. Then flash it, with your badge's port, and press
    **RESET**:
 
    ```bash
    (cd build && esptool.py --chip esp32s3 --port /dev/cu.usbmodem2101 --before no_reset --after no_reset write_flash @flash_args)
    ```
 
-5. Watch the results. The LED is on while a test runs:
+4. Watch the results. The LED is on while a test runs:
 
    ```bash
    idf.py -p /dev/cu.usbmodem2101 monitor --no-reset
@@ -67,6 +60,9 @@ of the screen say which test drew it.
 ## Results
 
 One driver B badge, on 2026-11-08, at room temperature. Yours may differ.
+
+**These came from an earlier version, with another short waveform.** The one here is our own and drives the panel for
+about as long, but it hasn't been measured yet.
 
 | Test | Sending the picture | Waveform | Total |
 | --- | --- | --- | --- |

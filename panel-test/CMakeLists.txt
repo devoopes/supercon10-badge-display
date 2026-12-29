@@ -1,6 +1,3 @@
 cmake_minimum_required(VERSION 3.16)
-if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/main/waveform.h)
-    message(FATAL_ERROR "Run ./get-waveform first. It downloads Hackaday's waveform table.")
-endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(panel_test)
