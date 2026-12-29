@@ -69,6 +69,10 @@ Every screen has: the next 24 hours, today plus 6 days, regional highs/lows for 
 places, the moon phase and the next four phases, and a status box at the bottom with a phone
 number to call and check.
 
+Near the sea, add `tides` to a place in `config.yaml`, with a station from
+[NOAA's tide map](https://tidesandcurrents.noaa.gov). The `ridge` layout then shows the next four high
+and low tides there, instead of the new moon and meteor shower dates.
+
 | Status box | `kind` | Shows |
 | --- | --- | --- |
 | California highways | `caltrans` | Closures, chains, snow, work zones. The whole highway, or only a stretch you choose |
@@ -85,8 +89,9 @@ Red means "look at this". Black means normal.
   line for the place itself, and under each nearby place.
 - **Highways:** anything other than "no restrictions", or when Caltrans can't be read. A closed ramp
   or connector is listed in black. With `watch`, problems outside your stretch are listed in black too.
-- **Metro / CTA:** service disruptions (heavy red border for no service, suspensions or
-  major delays). Elevator outages at your stations and planned notes are listed in
+- **Metro:** no service, with a heavy red border. Delays and other notices are black, because trains still run.
+- **CTA:** service disruptions, with a heavy red border for no service, suspensions or
+  major delays. Elevator outages at your stations and planned notes are listed in
   black. Metro counts alerts active now or starting within 48 hours. CTA counts alerts
   active now, and ignores elevator outages and minor notes away from your stations.
 
@@ -445,6 +450,8 @@ Python, and checks that they agree. Run it after changing a source.
 | LA Metro rail | LA Metro alerts JSON behind metro.net's alerts page (undocumented) |
 | CTA 'L' | CTA Customer Alerts API (no key) |
 | Moon | Calculated on the badge |
+| Overnight lows | Open-Meteo, or `low_model` in `config.yaml`: your own correction, learned from a thermometer near you |
+| Tides | NOAA tide predictions, `api.tidesandcurrents.noaa.gov` (no key). Heights are above mean lower low water, like printed tide tables |
 | Meteor showers | Calculated on the badge. Nine major annual showers, peak positions and rates from the [International Meteor Organization](https://www.imo.net) calendars. The rate is the best case under a perfect dark sky; the date is the evening the peak night starts, in red ("Tonight") on the day. |
 
 ## Layout

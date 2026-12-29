@@ -182,24 +182,27 @@ static void band(canvas_t *cv, const weather_t *w, const alerts_t *home, const d
         capitals(item[count - 1]);
         break;
     }
+    bool known = false;
+    int wet = -1;
+    for (int i = 0; i < w->hours; i++) {
+        if (!isnan(w->hour_probability[i]) || !isnan(w->hour_precipitation[i])) known = true;
+        if (wet < 0 && (w->hour_probability[i] >= 10 || w->hour_precipitation[i] >= 0.005f)) wet = i;
+    }
+    const char *kind = snow_weather(w) ? "rain or snow" : "rain";
+    if (!count && wet >= 0) {
+        struct tm t = local(w, w->hour_time[wet]);
+        hour_text(days, sizeof(days), &t);
+        snprintf(item[count++], ITEM, "%s POSSIBLE FROM %sm", kind, days);
+        capitals(item[count - 1]);
+    }
     if (!count) red = false;
     if (snow == SNOW_POSSIBLE) {
         snow_days(w, days, sizeof(days));
         snprintf(item[count++], ITEM, "CHANCE OF SNOW %s", days);
     }
     if (!count) {
-        bool known = false;
-        int wet = -1;
-        for (int i = 0; i < w->hours; i++) {
-            if (!isnan(w->hour_probability[i]) || !isnan(w->hour_precipitation[i])) known = true;
-            if (wet < 0 && (w->hour_probability[i] >= 10 || w->hour_precipitation[i] >= 0.005f)) wet = i;
-        }
-        if (wet >= 0) {
-            struct tm t = local(w, w->hour_time[wet]);
-            hour_text(days, sizeof(days), &t);
-            snprintf(item[count++], ITEM, "Rain or snow possible from %sm", days);
-        } else
-            snprintf(item[count++], ITEM, known ? "No rain or snow expected in the next 24 hours" : "Rain and snow forecast unavailable");
+        if (known) snprintf(item[count++], ITEM, "No %s expected in the next 24 hours", kind);
+        else snprintf(item[count++], ITEM, "Rain and snow forecast unavailable");
     }
     static const font_t *const sizes[] = {&font_b21, &font_b18, &font_b16, &font_b14};
     const font_t *font = sizes[0];
@@ -329,6 +332,36 @@ static void moon_and_meteors(canvas_t *cv, const weather_t *w, time_t now)
     canvas_text(cv, X, METEORS + 42, text, &font_r12, INK_BLACK, ALIGN_LEFT);
 }
 
+// At places by the sea, instead of the moon and meteors: the next four high and low tides.
+static void tides(canvas_t *cv, const weather_t *w, time_t now, const dashboard_info_t *info)
+{
+    enum { X = 632, TOP = 453, ROW = 23, TIME = 846 };
+    char text[48], clock[16];
+    canvas_text(cv, X, TOP, "TIDES", &font_b14, INK_BLACK, ALIGN_LEFT);
+    canvas_text(cv, RIGHT, TOP + 2, info->location->tide_name, &font_r12, INK_BLACK, ALIGN_RIGHT);
+    if (!w->tide[0].at) {
+        canvas_text(cv, X, TOP + 26, "Tide times unavailable", &font_r15, INK_BLACK, ALIGN_LEFT);
+        return;
+    }
+    struct tm today = local(w, now);
+    for (int i = 0; i < TIDES; i++) {
+        const tide_t *tide = &w->tide[i];
+        int y = TOP + 23 + i * ROW;
+        const font_t *font = tide->high ? &font_b17 : &font_r17;
+        for (int k = 0; k < 7; k++)  // Up for high, down for low.
+            canvas_fill(cv, X + 7 - k, y + (tide->high ? 6 + k : 12 - k), X + 7 + k, y + (tide->high ? 6 + k : 12 - k), INK_BLACK);
+        canvas_text(cv, X + 24, y, tide->high ? "High" : "Low", font, INK_BLACK, ALIGN_LEFT);
+        struct tm t = local(w, tide->at);
+        clock_text(clock, sizeof(clock), &t);
+        *text = 0;
+        if (t.tm_yday != today.tm_yday) strftime(text, sizeof(text), "%a ", &t);
+        strcat(text, clock);
+        canvas_text(cv, TIME, y, text, font, INK_BLACK, ALIGN_RIGHT);
+        value(text, sizeof(text), tide->feet, " ft", 1);
+        canvas_text(cv, RIGHT, y, text, font, INK_BLACK, ALIGN_RIGHT);
+    }
+}
+
 // Two peaks, 40 wide and 26 high, standing on y. With snow, the tops are white.
 static void mountains(canvas_t *cv, int x, int y, bool snow, int ink)
 {
@@ -414,9 +447,10 @@ static void draw(canvas_t *cv, const weather_t *w, const status_t *status, const
     band(cv, w, alerts, info);
     next_6_days(cv, w, info);
     nearby(cv, w, alerts + 1, info);
-    moon_and_meteors(cv, w, now);
+    if (info->location->tide_station) tides(cv, w, now, info);
+    else moon_and_meteors(cv, w, now);
     status_box(cv, status, w, now, info);
     footer(cv, info);
 }
 
-const layout_t layout_ridge = {.draw = draw, .air = true};
+const layout_t layout_ridge = {.draw = draw, .air = true, .tides = true};

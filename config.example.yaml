@@ -30,6 +30,9 @@ places:
       - {name: Placerville, detail: ["{ft}"], at: [38.7296, -120.7986], elevation_m: 569}
     heat_f: 90                        # This hot or hotter is red
     gust_mph: 46                      # Optional: forecast gusts this strong are red
+    # Optional: your own correction for overnight lows, learned from a thermometer nearby. These numbers are made up.
+    # low = base + low * forecast + cloud * percent + wind * mph + dew * dew point; not used above up_to.
+    low_model: {base: -2, low: 0.8, cloud: 0.02, wind: 0.1, dew: 0.1, up_to: 50}
     nws_alerts: true                  # Optional: National Weather Service alerts (US only)
     status:                           # The box at the bottom. kind is a module in relay/sources/
       kind: caltrans                  # Any California highway
@@ -47,6 +50,7 @@ places:
       - {name: Malibu, detail: [Coast], at: [34.0259, -118.7798], elevation_m: 10}
       - {name: Pasadena, detail: ["{ft}"], at: [34.1478, -118.1445], elevation_m: 263}
       - {name: Los Angeles, detail: [Downtown], at: [34.0522, -118.2437], elevation_m: 89}
+    tides: {station: 9410840, name: Santa Monica Pier}   # Optional, near the sea: a station from tidesandcurrents.noaa.gov
     heat_f: 90
     status:
       kind: la_metro

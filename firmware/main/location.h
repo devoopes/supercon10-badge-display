@@ -14,6 +14,8 @@ typedef struct {
     const char *region_names[WEATHER_REGIONS], *region_details[WEATHER_REGIONS];
     // National Weather Service alert points ("lat,lon"), home then regions; NULL to skip.
     const char *alert_points[1 + WEATHER_REGIONS];
+    const char *tide_station, *tide_name;   // NOAA tide station, and its name for the screen; NULL if none
+    const low_model_t *low_model;           // Its own correction for overnight lows; NULL if none
     float heat_f;    // Temperatures at or above this are red.
     float gust_mph;  // Forecast gusts at or above this are red; 0 turns gust warnings off.
     // The status box at the bottom: see sources/.

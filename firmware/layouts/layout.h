@@ -10,6 +10,7 @@ struct layout {
     void (*draw)(canvas_t *, const weather_t *, const status_t *, const alerts_t *alerts, time_t now,
                  const dashboard_info_t *);
     bool air;  // Shows air quality, which takes the badge one more download.
+    bool tides;  // Shows tides, at places with a tide station. One more download too.
 };
 
 // Shared pieces, in render.c --------------------------------------------------------------------
@@ -33,6 +34,7 @@ bool hot(float temperature, const dashboard_info_t *);
 bool gusty(float gusts, const dashboard_info_t *);
 bool heavy_hour(float inches);
 bool heavy_day(const weather_t *, int day);
+bool snow_weather(const weather_t *);  // Cold enough for snow in the next 24 hours, or unknown
 snow_t snow_on(const weather_t *, int day);
 snow_t snow_days(const weather_t *, char *out, size_t size);
 bool day_amount(char *out, size_t size, const weather_t *, int day, const dashboard_info_t *);

@@ -16,6 +16,7 @@ import sources  # noqa: E402  relay/sources: one module per road or train source
 
 REGIONS, MAX_SCREENS, BULLET = 3, 4, "\x80"  # 0x80 is the bullet in the badge's fonts.
 KEYCHAIN = "badge-wifi"  # The Mac Keychain service name; the account is the network's name in config.yaml.
+LOW_MODEL = ("base", "low", "cloud", "wind", "dew", "up_to")  # In the order of low_model_t in weather.h.
 NAME = re.compile(r"[a-z0-9-]{1,31}")
 
 
@@ -174,7 +175,7 @@ def check_place(name, item):
     where = f"places, {name}"
     need(NAME.fullmatch(str(name)), where, "names are up to 31 lowercase letters, digits and dashes")
     fields(item, where, ["name", "detail", "home", "nearby", "heat_f", "status"],
-           ["aliases", "web_detail", "gust_mph", "nws_alerts"])
+           ["aliases", "web_detail", "gust_mph", "nws_alerts", "tides", "low_model"])
     fields(item["home"], f"{where}, home", ["at", "elevation_m"])
     need(isinstance(item["nearby"], list) and len(item["nearby"]) == REGIONS, where, f"nearby needs exactly {REGIONS} places")
     home, nearby = point(item["home"], f"{where}, home"), []
@@ -183,13 +184,22 @@ def check_place(name, item):
         fields(region, spot, ["name", "detail", "at", "elevation_m"])
         p = point(region, spot)
         nearby.append({**p, "name": words(region["name"], spot)[0], "detail": words(region["detail"], spot, p["ft"])})
+    model = item.get("low_model")
+    if model is not None:
+        fields(model, f"{where}, low_model", LOW_MODEL)
+        model = [float(number(model[k], f"{where}, low_model, {k}", -200, 200)) for k in LOW_MODEL]
+    tides = item.get("tides")
+    if tides is not None:
+        fields(tides, f"{where}, tides", ["station", "name"])
+        need(re.fullmatch(r"[0-9A-Z]{7}", str(tides["station"])), f"{where}, tides", "station should be a NOAA tide station's ID, like 9410840")
+        tides = {"station": str(tides["station"]), "name": words(tides["name"], f"{where}, tides")[0]}
     need(isinstance(item.get("nws_alerts", False), bool), where, "nws_alerts should be true or false")
     return {"name": words(item["name"], where)[0], "detail": words(item["detail"], where, home["ft"]),
             "web_detail": words(item.get("web_detail", item["detail"]), where, home["ft"]),
             "aliases": [str(a) for a in item.get("aliases", [])], "home": home, "nearby": nearby,
             "heat": number(item["heat_f"], f"{where}, heat_f", -100, 200),
             "gust": number(item.get("gust_mph", 0), f"{where}, gust_mph", 0, 300),
-            "nws_alerts": item.get("nws_alerts", False), "status": check_status(item["status"], f"{where}, status")}
+            "nws_alerts": item.get("nws_alerts", False), "tides": tides, "low_model": model, "status": check_status(item["status"], f"{where}, status")}
 
 
 def check(data):
@@ -253,12 +263,15 @@ def c_place(name, p):
     column = lambda key: c(",".join(q[key] for q in points))
     alerts = [c(f"{q['lat']},{q['lon']}") if p["nws_alerts"] else "NULL" for q in points]
     options = "".join(f"    {{{c(k)}, {c(','.join(v) if isinstance(v, list) else v)}}},\n" for k, v in status["options"].items())
+    model = (f"static const low_model_t {symbol(name)}_low_model = {{{', '.join(f'{v}f' for v in p['low_model'])}}};\n"
+             if p["low_model"] else "")
+    last = "Tides: NOAA" if p["tides"] else "Lows: adjusted for this spot" if p["low_model"] else "Moon: calculated on the badge"
     return f"""
 extern const source_t source_{status['kind']};
 static const option_t {symbol(name)}_options[] = {{
 {options}    {{0}},
 }};
-const location_t {symbol(name)} = {{
+{model}const location_t {symbol(name)} = {{
     .id = {c(name)},
     .name = {c(p['name'].upper())},
     .detail = {c(bullet.join(p['detail']))},
@@ -268,6 +281,9 @@ const location_t {symbol(name)} = {{
     .region_names = {{{', '.join(c(q['name']) for q in p['nearby'])}}},
     .region_details = {{{', '.join(c(bullet.join(q['detail'])) for q in p['nearby'])}}},
     .alert_points = {{{', '.join(alerts)}}},
+    .tide_station = {c(p['tides']['station']) if p['tides'] else 'NULL'},
+    .tide_name = {c(p['tides']['name']) if p['tides'] else 'NULL'},
+    .low_model = {f"&{symbol(name)}_low_model" if p['low_model'] else 'NULL'},
     .heat_f = {p['heat']},
     .gust_mph = {p['gust']},
     .source = &source_{status['kind']},
@@ -275,7 +291,7 @@ const location_t {symbol(name)} = {{
     .status_url = {c(source.url(status['options']))},
     .status_label = {c(bullet.join(status['label']).upper())},
     .status_phone = {c(status['phone'])},
-    .credits = {c(f"   {BULLET}   ".join([credit, source.CREDIT, "Moon: calculated on the badge"]))},
+    .credits = {c(f"   {BULLET}   ".join([credit, source.CREDIT, last]))},
 }};
 """
 

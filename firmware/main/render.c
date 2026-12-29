@@ -281,6 +281,13 @@ bool heavy_day(const weather_t *w, int day)
 #define SNOW_POSSIBLE_LOW 36
 #define SNOW_POSSIBLE_CHANCE 30
 
+bool snow_weather(const weather_t *w)
+{
+    float coldest = NAN;
+    for (int i = 0; i < w->hours; i++) coldest = fminf(coldest, w->hour_temperature[i]);  // Ignores NAN.
+    return !(coldest > 36);
+}
+
 snow_t snow_on(const weather_t *w, int day)
 {
     if (!isnan(w->day_snow[day]) && w->day_snow[day] >= 0.1f) return SNOW_FORECAST;

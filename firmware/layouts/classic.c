@@ -135,7 +135,7 @@ static void next_24_hours(canvas_t *cv, const weather_t *w, const dashboard_info
         canvas_text(cv, 20, RAIN, "Precip %", &font_b13, INK_BLACK, ALIGN_LEFT);
         canvas_text(cv, 20, RAIN + 20, "Inches", &font_b13, INK_BLACK, ALIGN_LEFT);
     } else {
-        canvas_text(cv, 526, RAIN + 14, known ? "No rain or snow expected in the next 24 hours" : "Rain and snow forecast unavailable",
+        canvas_text(cv, 526, RAIN + 14, known ? (snow_weather(w) ? "No rain or snow expected in the next 24 hours" : "No rain expected in the next 24 hours") : "Rain and snow forecast unavailable",
                     &font_r14, INK_BLACK, ALIGN_CENTER);
     }
     int px = -1, py = 0;

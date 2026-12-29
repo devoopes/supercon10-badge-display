@@ -76,10 +76,13 @@ for target in "${targets[@]}"; do
     # Like the badge: without it, air quality shows as "--".
     fetch "${urls[6]}" "$data/air.json" || : > "$data/air.json"
 
+    # Only places by the sea have a tides URL.
+    if [ "${urls[7]}" != - ]; then fetch "${urls[7]}" "$data/tides.json" || : > "$data/tides.json"; else : > "$data/tides.json"; fi
+
     png="${output:-$OUT_DIR/$name.png}"
     mkdir -p "$(dirname "$png")"
     # 5000 mV = on USB, which keeps the battery reading out of the way.
-    "$HOST/preview" --layout "$layout" --air "$data/air.json" "$target" "$data/forecast.json" "$data/status" "$data/screen.ppm" "$(date +%s)" 5000 \
+    "$HOST/preview" --layout "$layout" --air "$data/air.json" --tides "$data/tides.json" "$target" "$data/forecast.json" "$data/status" "$data/screen.ppm" "$(date +%s)" 5000 \
         1 1 ${alerts[@]+"${alerts[@]}"} | sed 's/^/   /'
     sips -s format png "$data/screen.ppm" --out "$png" >/dev/null 2>&1 \
         || magick "$data/screen.ppm" "$png"
