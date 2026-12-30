@@ -175,7 +175,7 @@ def check_status(item, where):
         except ValueError as error:
             raise ConfigError(f"{where}: {error}")
     return {"kind": item["kind"], "label": words(item["label"], f"{where}, label"), "options": options,
-            "phone": words(item.get("phone", source.PHONE), f"{where}, phone")[0]}
+            "phone": words(item.get("phone") or (source.phone(options) if hasattr(source, "phone") else source.PHONE), f"{where}, phone")[0]}
 
 
 def check_place(name, item):

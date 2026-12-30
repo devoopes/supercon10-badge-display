@@ -1,7 +1,8 @@
 # Contributing
 
 Thanks for helping. The most useful contribution is a **new status source**: the box at the bottom
-of each screen shows a road or train line, and today it knows Caltrans, LA Metro and Chicago's CTA.
+of each screen shows a road or train line, and today it knows Caltrans, LA Metro, Chicago's CTA and
+Dallas-Fort Worth's A-train and TEXRail.
 Yours could be Nevada's roads or your city's subway. This page shows how to add one.
 
 Fixes and other ideas are welcome too. For anything big, open an issue first.
@@ -74,14 +75,15 @@ shows "status unavailable" with a phone number to call.
 ## Add a source, step by step
 
 This example adds Nevada's roads as `nevada_dot`. Copy the closest existing source: `caltrans` reads
-a web page (HTML); `la_metro` and `cta` read JSON.
+a web page (HTML); `la_metro` and `cta` read JSON; `dfw_rail` reads RSS.
 
 ### 1. Look at the data first
 
 Save a few real replies: a quiet day, a bad day, and an error page if you can get one. Check that:
 
 - it works over **https** with a plain GET request
-- a reply is **under 128 KB**, the most a badge will read
+- a reply is **under 128 KB**, the most a badge will read. If it's longer but lists the newest first, set `newest_first`
+  at the end of your `source_t`, and show "status unavailable" when the part you got doesn't go back far enough
 - the site's terms allow it. Badges ask about once a day; the weather page asks every 30 minutes
 
 If it needs an API key, open an issue before you build it. There's no support for keys yet, and a

@@ -109,6 +109,7 @@ The corner of the `ridge` layout is a module, chosen for each place with `extra`
 | California highways | `caltrans` | Closures, chains, snow, work zones. The whole highway, or only a stretch you choose |
 | LA Metro rail | `la_metro` | Service changes on one line, with your stations first |
 | Chicago 'L' | `cta` | Alerts on the lines you choose, with your stations first |
+| Dallas-Fort Worth commuter rail | `dfw_rail` | Rider alerts for the A-train or TEXRail. Not DART's lines or the TRE: their alerts need an API key |
 
 ### What red means
 
@@ -125,6 +126,9 @@ Red means "look at this". Black means normal.
   major delays. Elevator outages at your stations and planned notes are listed in
   black. Metro counts alerts active now or starting within 48 hours. CTA counts alerts
   active now, and ignores elevator outages and minor notes away from your stations.
+- **A-train and TEXRail:** delays, canceled trains and changed schedules, with a heavy red border when service is
+  suspended. A delay counts for 6 hours unless the agency says trains are back on schedule. Suspensions and
+  systemwide notices count for 24 hours after they're sent, so a notice about a holiday next week is gone by then.
 
 ## Buttons
 
@@ -235,7 +239,7 @@ dark.
 | 1st amber | Starting up |
 | 1 blue, 2nd amber | Joining Wi-Fi and setting the clock |
 | 2 blue, 3rd amber | Getting the forecast |
-| 3 blue, 4th amber | Getting the status box (Caltrans / Metro / CTA) and NWS alerts |
+| 3 blue, 4th amber | Getting the status box (Caltrans / Metro / CTA / DFW rail) and NWS alerts |
 | 4 blue, 5th amber | Panel refreshing: 35–100 s depending on the badge's panel |
 | All 8 green for 1 s, then off | Done; sleeps until 12:02 am |
 | One LED red for 3 s, then off | That step failed |
@@ -579,6 +583,7 @@ Python, and checks that they agree. Run it after changing a source.
 | California highways | Caltrans highway conditions, `roads.dot.ca.gov` |
 | LA Metro rail | LA Metro alerts JSON behind metro.net's alerts page (undocumented) |
 | CTA 'L' | CTA Customer Alerts API (no key) |
+| A-train and TEXRail | DCTA's and Trinity Metro's rider alert emails, as RSS from `public.govdelivery.com` (no key) |
 | Moon | Calculated on the badge |
 | Overnight lows | Open-Meteo, or `low_model` in `config.yaml`: your own correction, learned from a thermometer near you |
 | Great Lakes | Waves: Open-Meteo marine forecast. Water and ice: NOAA GLERL daily analysis, usually two days old |

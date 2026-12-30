@@ -266,7 +266,8 @@ static void stop_wifi(void)
 }
 
 // HTTPS GET verified against the public CA bundle. Handles chunked replies.
-static esp_err_t https_get(const char *url, char *buffer, size_t capacity, size_t *used)
+// start_is_enough: keep the start of a reply that's too long, instead of failing.
+static esp_err_t https_get(const char *url, char *buffer, size_t capacity, size_t *used, bool start_is_enough)
 {
     int64_t deadline = esp_timer_get_time() + 30000000;
     esp_http_client_config_t config = {.url = url, .timeout_ms = 15000, .buffer_size = 4096,
@@ -288,7 +289,11 @@ static esp_err_t https_get(const char *url, char *buffer, size_t capacity, size_
     }
     for (;;) {
         if (esp_timer_get_time() > deadline) { result = ESP_ERR_TIMEOUT; goto done; }
-        if (*used + 1 >= capacity) { result = ESP_ERR_INVALID_SIZE; goto done; }
+        if (*used + 1 >= capacity) {
+            if (!start_is_enough) result = ESP_ERR_INVALID_SIZE;
+            buffer[*used] = 0;
+            goto done;
+        }
         int count = esp_http_client_read(client, buffer + *used, capacity - 1 - *used);
         if (count < 0) { result = ESP_ERR_INVALID_RESPONSE; goto done; }
         if (count == 0) break;
@@ -659,7 +664,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
     char url[768];
     snprintf(url, sizeof(url), "https://api.open-meteo.com" WEATHER_PATH_FORMAT, loc->latitudes, loc->longitudes,
              loc->elevations);
-    esp_err_t result = https_get(url, response, RESPONSE_LIMIT, &used);
+    esp_err_t result = https_get(url, response, RESPONSE_LIMIT, &used, false);
     data->valid = result == ESP_OK && weather_parse(response, &data->weather);
     ESP_LOGI(TAG, "%s forecast: %s, %u bytes, parsed %d", loc->name, esp_err_to_name(result), (unsigned)used, data->valid);
     if (!data->valid && *failed_step < 0) *failed_step = STEP_FORECAST;
@@ -669,7 +674,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
     if (data->valid && BADGE_LAYOUT.air) {
         snprintf(url, sizeof(url), "https://air-quality-api.open-meteo.com" AIR_PATH_FORMAT,
                  (int)strcspn(loc->latitudes, ","), loc->latitudes, (int)strcspn(loc->longitudes, ","), loc->longitudes);
-        result = https_get(url, response, RESPONSE_LIMIT, &used);
+        result = https_get(url, response, RESPONSE_LIMIT, &used, false);
         if (result == ESP_OK) data->weather.air_quality = air_parse(response);
         ESP_LOGI(TAG, "%s air quality: %s, index %.0f", loc->name, esp_err_to_name(result), (double)data->weather.air_quality);
         result = ESP_OK;
@@ -677,7 +682,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
 
     for (int part = 0; data->valid && BADGE_LAYOUT.extra && loc->extra->url
                        && loc->extra->url(part, url, sizeof(url), loc->extra_options, now); part++) {
-        esp_err_t got = https_get(url, response, RESPONSE_LIMIT, &used);
+        esp_err_t got = https_get(url, response, RESPONSE_LIMIT, &used, false);
         bool read = got == ESP_OK && loc->extra->read(part, response, now, data->weather.extra);
         data->weather.extra_known |= read;
         ESP_LOGI(TAG, "%s extra %d: %s, parsed %d", loc->name, part, esp_err_to_name(got), read);
@@ -685,7 +690,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
 
     // The status box is independent: a failure shows as "status unavailable" in red.
     leds_step(STEP_ROAD, false);
-    esp_err_t status_result = https_get(loc->status_url, response, RESPONSE_LIMIT, &used);
+    esp_err_t status_result = https_get(loc->status_url, response, RESPONSE_LIMIT, &used, loc->source->newest_first);
     source_read(loc->source, status_result == ESP_OK ? response : NULL, loc->options, now, &data->status);
     ESP_LOGI(TAG, "%s status: %s, %u bytes, level %d (%s)", loc->name, esp_err_to_name(status_result), (unsigned)used,
              data->status.level, data->status.headline);
@@ -697,7 +702,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
         if (!loc->alert_points[i]) continue;
         char alert_url[160];
         snprintf(alert_url, sizeof(alert_url), ALERTS_HOST ALERTS_PATH_FORMAT, loc->alert_points[i]);
-        if (https_get(alert_url, response, RESPONSE_LIMIT, &used) == ESP_OK) alerts_parse(response, &data->alerts[i]);
+        if (https_get(alert_url, response, RESPONSE_LIMIT, &used, false) == ESP_OK) alerts_parse(response, &data->alerts[i]);
         ESP_LOGI(TAG, "Alerts %s: checked %d, %d active%s%s", loc->alert_points[i], data->alerts[i].checked,
                  data->alerts[i].count, data->alerts[i].count ? ", first: " : "",
                  data->alerts[i].count ? data->alerts[i].event[0] : "");

@@ -196,4 +196,4 @@ static void parse(char *page, const option_t *options, time_t now, status_t *out
             if (reports[i].here && (int)reports[i].verdict == v) source_add(out, reports[i].text);
 }
 
-const source_t source_caltrans = {"Caltrans highway conditions", "Caltrans", "Caltrans highway information", parse, SOURCE_ROAD};
+const source_t source_caltrans = {"Caltrans highway conditions", "Caltrans", "Caltrans highway information", parse, SOURCE_ROAD, false};
