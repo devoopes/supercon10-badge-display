@@ -19,8 +19,10 @@ These are drawn by the badge's own code on a Mac, from live data on 2026-12-23, 
 
 ## Start here
 
-To put this on your badge you need a Mac or Linux computer, a USB-C cable that carries data, the name and password
-of a 2.4 GHz Wi-Fi network, and about 4 GB of free space.
+To put this on your badge you need a Mac, Linux or Windows computer, a USB-C cable that carries data, the name and
+password of a 2.4 GHz Wi-Fi network, and about 4 GB of free space.
+
+**On Windows?** Follow [Windows](#windows) instead of the steps below. The commands are different.
 
 1. **Get ESP-IDF v5.5.2**, Espressif's tools for this chip. On a Mac, first `brew install cmake ninja dfu-util`
    ([other systems](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/get-started/linux-macos-setup.html)).
@@ -401,7 +403,7 @@ server's LAN address.
 ## Flash a badge
 
 There are no ready-made images, because each one has its owner's Wi-Fi inside. [Build](#build) yours
-first.
+first. On Windows, see [Windows](#windows).
 
 1. Plug in USB and put the badge in flashing mode: hold **BOOT**, press and release **RESET**, release **BOOT**.
 2. Find the port: `ls /dev/cu.usbmodem*` (it changes between USB sockets).
@@ -417,6 +419,8 @@ Close any serial monitor first: only one program can use the USB port. The USB
 connection drops during refreshes and while the badge sleeps; that's normal.
 
 ## Build
+
+On Windows, see [Windows](#windows).
 
 Needs ESP-IDF v5.5.2 (see [Start here](#start-here)) and a `config.yaml` (see [Settings](#settings)). In each new
 terminal window, first turn on ESP-IDF:
@@ -441,6 +445,96 @@ cd firmware/build-kitchen && esptool.py --chip esp32s3 merge_bin -o kitchen-full
 ```
 
 For a badge with a relay, `./push-update usb kitchen` does both steps and turns on updates over Wi-Fi.
+
+### Windows
+
+These are PowerShell commands. They build and flash a badge. `./screen`, `./battery`, `./push-update` and
+`./tests/run` haven't been tried on Windows.
+
+1. **Get Python 3.13.** ESP-IDF v5.5.2 needs a package, `windows-curses`, that has no build for Python 3.15. If you
+   have [Python's install manager](https://docs.python.org/3/using/windows.html), this puts 3.13 in a folder of its own
+   and leaves your usual Python alone. Keep the folder: ESP-IDF goes on using it.
+
+   ```powershell
+   py install --target=C:\Espressif\python313 3.13-64
+   ```
+
+   ```powershell
+   Copy-Item C:\Espressif\python313\python.exe C:\Espressif\python313\python3.exe
+   ```
+
+2. **Get ESP-IDF v5.5.2** with [Espressif's installer](https://dl.espressif.com/dl/eim/), `eim`. It also needs
+   [Git](https://git-scm.com/downloads/win). Use this exact version: a newer one, such as 6.x, isn't a substitute, but
+   both can be installed. In one PowerShell window:
+
+   ```powershell
+   $env:PATH = "C:\Espressif\python313;$env:PATH"
+   ```
+
+   ```powershell
+   eim install -i v5.5.2 -t esp32s3 -p C:\esp -n true -a false | Out-Host
+   ```
+
+   If it stops while installing Python packages, `eim fix -p C:\esp\v5.5.2\esp-idf -t esp32s3 -n true -a false | Out-Host`
+   in the same window picks up from there.
+
+3. **Make your `config.yaml`**, from this repo's folder, and fill it in. [Settings](#settings) explains it.
+
+   ```powershell
+   New-Item -ItemType Directory -Force ..\badge-private
+   ```
+
+   ```powershell
+   Copy-Item config.example.yaml ..\badge-private\config.yaml
+   ```
+
+4. **Turn on ESP-IDF** in each new PowerShell window. The installer prints this path; yours may differ.
+
+   ```powershell
+   . C:\Espressif\tools\Microsoft.v5.5.2.PowerShell_profile.ps1
+   ```
+
+   This also makes v5.5.2 the installer's default. If you use another version too, `eim select <version>` changes it back.
+
+5. **Check your settings:**
+
+   ```powershell
+   python badge-config check
+   ```
+
+6. **Build**, with your badge's name instead of `kitchen`. Use `idf.py`, not Visual Studio or plain CMake.
+
+   ```powershell
+   cd firmware
+   idf.py -B build-kitchen -DBADGE=kitchen build
+   ```
+
+   If you already tried plain CMake and `idf.py` now stops with "Cannot load ... project_description.json", delete
+   `CMakeCache.txt` and the `CMakeFiles` folder from `firmware`, then build again.
+
+   Then make one file to flash:
+
+   ```powershell
+   cd build-kitchen
+   esptool.py --chip esp32s3 merge_bin -o kitchen-full.bin --flash_mode dio --flash_freq 80m --flash_size 8MB 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0xe000 ota_data_initial.bin 0x10000 billboard_weather_standalone.bin
+   ```
+
+7. **Put the badge in flashing mode:** plug in USB, hold **BOOT**, press and release **RESET**, release **BOOT**.
+8. **Find its port.** This lists only Espressif devices, so it leaves out other COM ports your computer has:
+
+   ```powershell
+   Get-PnpDevice -PresentOnly -Class Ports | Where-Object InstanceId -match 'VID_303A' | Select-Object FriendlyName
+   ```
+
+9. **Flash**, from the same `build-` folder, with your port. This replaces everything on the badge.
+
+   ```powershell
+   esptool.py --chip esp32s3 --port COM5 --before no_reset --after no_reset write_flash 0x0 kitchen-full.bin
+   ```
+
+   It should end with "Hash of data verified". If it can't connect, do step 7 again.
+
+10. Press **RESET**. The first screen takes one to two minutes.
 
 ### Previews on a computer
 
