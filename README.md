@@ -2,8 +2,8 @@
 
 A standalone e-paper weather dashboard for the Hackaday Supercon 2026 **Billboard badge**
 (ESP32-S3, 9.7" black/white/red e-paper). The badge fetches everything itself over
-Wi-Fi: no server, no Home Assistant. It updates once a night and sleeps the rest of
-the time.
+Wi-Fi: no server, no Home Assistant. It updates every 6 hours on USB power, or once a night
+on battery, and sleeps the rest of the time.
 
 Each badge shows one place at a time and stays on it. Press a button to choose another. Which
 places, and which Wi-Fi, come from a private settings file that stays out of this repo.
@@ -12,8 +12,8 @@ places, and which Wi-Fi, come from a private settings file that stays out of thi
 | --- | --- |
 | ![South Lake Tahoe screen](docs/screens/tahoe.png) | ![Santa Monica screen](docs/screens/santa-monica.png) |
 
-These are drawn by the badge's own code on a Mac, from live data on 2026-12-23, using the places in
-[`config.example.yaml`](config.example.yaml).
+These are drawn by the badge's own code on a Mac, from live data on 2026-12-30, using the places in
+[`config.example.yaml`](config.example.yaml) and the `ridge` layout.
 
 **Want to add your state's roads or your city's trains?** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -159,13 +159,14 @@ Menu+.
 
 ## Updates and battery
 
-- Fetches at 12:02 am local time, on RESET, and when you switch locations.
-  A failed fetch retries in 15 minutes, then 1 hour, then every 3 hours until midnight.
-- Sleeps between updates (deep sleep, about 23 h 58 min).
+- Fetches at 12:02 am local time, on RESET, and when you switch locations. On USB power it also fetches at 6:02 am,
+  12:02 pm and 6:02 pm, and keeps the place that's on the screen.
+  A failed fetch retries in 15 minutes, then 1 hour, then every 3 hours until the next daily update.
+- Sleeps between updates (deep sleep, about 24 hours, or 6 hours on USB).
 - **Clock:** every wake sets the time from a public NTP server (`pool.ntp.org`). The
   sleep timer runs on an on-chip oscillator that can be several percent off. The badge measures
   that each night against NTP and corrects the next sleep, so it converges on 12:02 am within a
-  night or two. A wake that comes early just sleeps again until midnight.
+  night or two. A wake that comes early just sleeps again until it's time.
 - The battery is a 3.7 V 1,800 mAh LiPo (NOVACELL 505060P). The nightly update costs
   roughly 1–2 mAh. The bigger drain is likely the eight LEDs, which are wired straight
   to the 3.3 V supply and draw a little current even when dark. That can't be switched
@@ -287,7 +288,7 @@ wifi:
 Badges sleep with Wi-Fi off, so an update can't reach one directly. Instead, each house runs a
 small **relay** (a Docker container in [`relay/`](relay/)) that holds updates for the badges
 there. You push to the relay from your computer; the badge collects it at its next wake, just after
-midnight, or when someone presses **RESET** or **B**.
+midnight (or every 6 hours, on USB), or when someone presses **RESET** or **B**.
 
 ```bash
 ./push-update kitchen

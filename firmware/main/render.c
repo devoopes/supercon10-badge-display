@@ -443,7 +443,7 @@ void footer(canvas_t *cv, const dashboard_info_t *info)
         snprintf(text, sizeof(text), "Screen %d of %d  " BULLET "  B next, Menu+ back", info->screen,
                  info->screens);
     else
-        snprintf(text, sizeof(text), "Updates daily at midnight");
+        snprintf(text, sizeof(text), info->supply_mv > 4350 ? "Updates every 6 hours" : "Updates daily at midnight");
     canvas_text(cv, 940, 653, text, &font_r11, INK_BLACK, ALIGN_RIGHT);
 }
 

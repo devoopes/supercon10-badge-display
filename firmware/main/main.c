@@ -39,7 +39,7 @@
 // Fetch once at boot, then every night just after local midnight; retry after failures.
 #define MIDNIGHT_DELAY_SECONDS 120
 #define RETRY_SECONDS 900
-#define RESPONSE_LIMIT 131072  // NWS alert text can run long during big storms.
+#define RESPONSE_LIMIT 262144  // Some status pages are long, and so is NWS alert text during big storms.
 #define MAGIC 0x57454154u
 static const char *TAG = "weather";
 static RTC_DATA_ATTR struct {
@@ -47,7 +47,7 @@ static RTC_DATA_ATTR struct {
     uint32_t boots;
     int utc_offset;      // From the last forecast, for finding local midnight.
     bool shown;          // A dashboard or message has been drawn since power-up.
-    bool midnight;       // The last sleep was the nightly one (not a retry).
+    time_t due;          // When the next daily update should happen; 0 while retrying a failed one.
     int screen;          // Which location is on the panel.
     long day;            // The local date of the last wake, in days since 1970; 0 if not known.
     int retries;         // Failed fetches in a row, for backing off.
@@ -510,14 +510,13 @@ static void sleep_now(unsigned seconds)
     esp_deep_sleep_start();
 }
 
-// Seconds from now until MIDNIGHT_DELAY_SECONDS past the next local midnight.
-static unsigned until_midnight(time_t now, int utc_offset)
+// Seconds from now until the next daily update: just after local midnight, and on USB also
+// just after 6 am, noon and 6 pm.
+static unsigned until_update(time_t now, int utc_offset, bool usb)
 {
-    long into_day = (long)((now + utc_offset) % 86400);
-    if (into_day < 0) into_day += 86400;
-    long wait = into_day < MIDNIGHT_DELAY_SECONDS ? MIDNIGHT_DELAY_SECONDS - into_day
-                                                  : 86400 - into_day + MIDNIGHT_DELAY_SECONDS;
-    return (unsigned)(wait < 60 ? 60 : wait);
+    long period = usb ? 6 * 3600 : 86400, into = (long)((now + utc_offset) % period);
+    if (into < 0) into += period;
+    return (unsigned)(period - into + MIDNIGHT_DELAY_SECONDS);
 }
 
 // The panel's full refresh holds its rails up for ~30 s and dips VDD far enough to
@@ -784,14 +783,11 @@ void app_main(void)
         battery_log_add(now, supply_mv, cause == ESP_SLEEP_WAKEUP_TIMER ? 'T' : cause == ESP_SLEEP_WAKEUP_EXT1 ? 'B' : 'R');
     on_usb = supply_mv > 4350;
     if (on_usb) battery_log_print();  // On USB, so someone may be listening (./battery).
-    // The RTC can run fast in deep sleep. A nightly wake that lands in the afternoon or
-    // evening is early, so go back to sleep without fetching.
-    if (result == ESP_OK && cause == ESP_SLEEP_WAKEUP_TIMER && saved.midnight && !TEST_SLEEP_SECONDS) {
-        long into_day = (long)((now + saved.utc_offset) % 86400);
-        if (into_day >= 12 * 3600) {
-            ESP_LOGI(TAG, "Woke early; sleeping until midnight");
-            sleep_now(until_midnight(now, saved.utc_offset));
-        }
+    // The RTC can run fast in deep sleep. A wake that lands before the update is due is early, so go back to
+    // sleep without fetching.
+    if (result == ESP_OK && cause == ESP_SLEEP_WAKEUP_TIMER && now < saved.due - MIDNIGHT_DELAY_SECONDS && !TEST_SLEEP_SECONDS) {
+        ESP_LOGI(TAG, "Woke early; sleeping until the update is due");
+        sleep_now((unsigned)(saved.due - now));
     }
 
     // Each new day starts on the badge's own screen. A retry on the same day keeps the one that was chosen.
@@ -823,12 +819,12 @@ void app_main(void)
     free(response);
     now = time(NULL);
 
-    // After a failure, retry in 15 min, then 1 h, then every 3 h, never past midnight.
+    // After a failure, retry in 15 min, then 1 h, then every 3 h, never past the next daily update.
     static const unsigned backoff[] = {RETRY_SECONDS, 3600, 3 * 3600};
     unsigned next = backoff[saved.retries < 2 ? saved.retries : 2];
-    if (next > until_midnight(now, saved.utc_offset)) next = until_midnight(now, saved.utc_offset);
+    if (next > until_update(now, saved.utc_offset, on_usb)) next = until_update(now, saved.utc_offset, on_usb);
     saved.retries++;
-    saved.midnight = false;
+    saved.due = 0;
     if (result == ESP_OK && draw_screen(&cv, saved.screen, supply_mv)) {
         saved.utc_offset = cache.screen.weather.utc_offset;
         leds_step(STEP_SCREEN, false);
@@ -842,8 +838,8 @@ void app_main(void)
             (void)relay_reached;
 #endif
         } else if (failed_step < 0) failed_step = STEP_SCREEN;
-        next = until_midnight(now, saved.utc_offset);
-        saved.midnight = true;
+        next = until_update(now, saved.utc_offset, on_usb);
+        saved.due = now + next;
         saved.retries = 0;
     } else if (!saved.shown) {
         // Nothing on the panel yet from this power-up: say why, rather than show stale art.
