@@ -5,7 +5,7 @@ program measures that on a real badge. It's separate from the weather firmware, 
 writing your own: a menu, a clock, a game.
 
 **Short answer:** the panel's own full refresh takes 33 seconds. With a short waveform, black and white
-changes take 1.2 seconds, with some ghosting.
+changes take 0.4 to 1.2 seconds, with some ghosting. Dark gray on part of the screen takes 0.1 seconds.
 
 It's for **driver B** panels (E2969JS0B1). It checks first, and draws nothing on the other kind (driver 8,
 E2969JS084), which needs a different waveform. Both kinds were shipped, and they look the same from outside.
@@ -40,7 +40,8 @@ It replaces what's on the badge, and puts nothing back. To get the weather back,
    idf.py -p /dev/cu.usbmodem2101 monitor --no-reset
    ```
 
-Press **A** for the looks tests or **B** for the timing tests. Each set takes about two minutes. The top left of the
+Press **A** for the looks tests or **B** for the timing tests, which take about two minutes each, or **Menu+** for the
+fastest tests, which take one. The top left of the
 screen says which test drew it: the button's letter, then one bar for test 1, two for test 2 and so on. B ends with a
 slow refresh that clears the screen, leaving only its letter.
 
@@ -57,6 +58,10 @@ slow refresh that clears the screen, leaving only its letter.
 | E2 | A | The same with a stronger waveform: black and white are driven for the whole pull |
 | E3, E4 | A | A moving square with one pull for each step, then with two |
 | E5 | A | A moving square with one pull and the stronger waveform |
+| F1 | Menu+ | A square moves in 12 steps. Only pixels that change are driven, for 10 of 20 frames |
+| F2 | Menu+ | The same, but only the square's 160 rows (of 672) are sent and scanned |
+| F3 | Menu+ | As F1, driven for 9 of 10 frames |
+| F4 | Menu+ | As F3, but only the square's rows |
 
 ## Results
 
@@ -70,11 +75,18 @@ One driver B badge, on 2026-12-30, at room temperature. Yours may differ.
 | E1, E2: six pulls to white | | | 9.0 s |
 | E3, E5: one pull per step | | | 1.23 s per step |
 | E4: two pulls per step | | | 2.39 s per step |
+| F1 | 65 ms | 583 ms | 0.66 s per step, black |
+| F2 | 16 ms | 170 ms | 0.20 s per step, gray |
+| F3 | 65 ms | 292 ms | 0.37 s per step, black |
+| F4 | 16 ms | 85 ms | 0.12 s per step, gray |
 
 What that means:
 
 - **Keep the panel on while someone is using it.** Starting it costs about 2.2 seconds.
-- **The waveform sets the time, not the picture.** Changing fewer pixels isn't any faster.
+- **The waveform and the number of rows set the time.** Changing fewer pixels in a row isn't any faster, but scanning
+  fewer rows is: a frame takes 29 ms for all 672 rows, and 8.5 ms for 160.
+- **Black needs time.** F1 and F3 drive a changing pixel for about 0.26 seconds or more, and it's black. F2 and F4
+  drive it for about 0.08 seconds, and it's gray. So F3 is the fastest that gives black.
 - **One normal short pull gives dark gray.** The stronger waveform gives solid black in the same time.
 - **Going from black to white leaves a faint ghost,** even with the stronger waveform, and ghosts add up. Pull the
   whole screen to white now and then, and do a full refresh once in a while.
