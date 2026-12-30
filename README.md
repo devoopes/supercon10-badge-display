@@ -2,8 +2,8 @@
 
 A standalone e-paper weather dashboard for the Hackaday Supercon 2026 **Billboard badge**
 (ESP32-S3, 9.7" black/white/red e-paper). The badge fetches everything itself over
-Wi-Fi: no server, no Home Assistant. It updates once a night and sleeps the rest of
-the time.
+Wi-Fi: no server, no Home Assistant. It updates every 6 hours on USB power, or once a night
+on battery, and sleeps the rest of the time.
 
 Each badge shows one place at a time and stays on it. Press a button to choose another. Which
 places, and which Wi-Fi, come from a private settings file that stays out of this repo.
@@ -12,8 +12,8 @@ places, and which Wi-Fi, come from a private settings file that stays out of thi
 | --- | --- |
 | ![South Lake Tahoe screen](docs/screens/tahoe.png) | ![Santa Monica screen](docs/screens/santa-monica.png) |
 
-These are drawn by the badge's own code on a Mac, from live data on 2026-12-23, using the places in
-[`config.example.yaml`](config.example.yaml).
+These are drawn by the badge's own code on a Mac, from live data on 2026-12-30, using the places in
+[`config.example.yaml`](config.example.yaml) and the `ridge` layout.
 
 **Want to add your state's roads or your city's trains?** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
