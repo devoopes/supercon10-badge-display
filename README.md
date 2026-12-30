@@ -8,9 +8,16 @@ on battery, and sleeps the rest of the time.
 Each badge shows one place at a time and stays on it. Press a button to choose another. Which
 places, and which Wi-Fi, come from a private settings file that stays out of this repo.
 
-| A mountain town, with its highway | A city, with its train line |
-| --- | --- |
-| ![South Lake Tahoe screen](docs/screens/tahoe.png) | ![Santa Monica screen](docs/screens/santa-monica.png) |
+<table>
+  <tr>
+    <th width="50%">A mountain town, with its highway</th>
+    <th width="50%">A city, with its train line</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screens/tahoe.png" alt="South Lake Tahoe screen"></td>
+    <td><img src="docs/screens/santa-monica.png" alt="Santa Monica screen"></td>
+  </tr>
+</table>
 
 These are drawn by the badge's own code on a Mac, from live data on 2026-12-30, using the places in
 [`config.example.yaml`](config.example.yaml) and the `ridge` layout.
