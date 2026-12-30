@@ -18,6 +18,8 @@ typedef struct {
     // in red with the phone number. Never let an unexpected page look like "all clear".
     void (*parse)(char *reply, const option_t *options, time_t now, status_t *out);
     enum { SOURCE_ROAD, SOURCE_TRAIN } kind;  // Which picture goes beside it
+    // The reply lists the newest first, so when it's over 128 KB the start is enough. parse() must cope with the cut.
+    bool newest_first;
 } source_t;
 
 // Runs a source's parse(). reply is NULL if the download failed.

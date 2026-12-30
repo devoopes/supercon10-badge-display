@@ -110,4 +110,4 @@ static void parse(char *reply, const option_t *options, time_t now, status_t *ou
     }
 }
 
-const source_t source_la_metro = {"Metro service alerts", "Metro", "alerts active now or starting within 48 hours", parse, SOURCE_TRAIN};
+const source_t source_la_metro = {"Metro service alerts", "Metro", "alerts active now or starting within 48 hours", parse, SOURCE_TRAIN, false};

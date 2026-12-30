@@ -1,0 +1,266 @@
+[
+ {
+  "name": "a delay, with older updates and a bus",
+  "file": "a-train-delay.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798594800,
+  "level": "alert",
+  "headline": "delays or changes on the line",
+  "shows": [
+   "due to a mechanical issue. Passengers should expect delays up to 10 minutes."
+  ],
+  "hides": [
+   "15 minutes",
+   "bus",
+   "Route",
+   "RT 3",
+   "trouble viewing"
+  ]
+ },
+ {
+  "name": "nobody said the delay ended, but it is hours old",
+  "file": "a-train-delay.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798621200,
+  "level": "clear",
+  "headline": "no disruptions reported",
+  "shows": [
+   "No recent A-train"
+  ]
+ },
+ {
+  "name": "back on schedule after a delay",
+  "file": "a-train-back.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1797546600,
+  "level": "clear",
+  "headline": "no disruptions reported",
+  "shows": [
+   "back on schedule"
+  ],
+  "hides": [
+   "signal"
+  ]
+ },
+ {
+  "name": "only buses are late",
+  "file": "a-train-buses-only.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1797469200,
+  "level": "clear",
+  "headline": "no disruptions reported",
+  "hides": [
+   "NTX",
+   "Route"
+  ]
+ },
+ {
+  "name": "suspended ten hours ago",
+  "file": "made-up-suspended.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798596000,
+  "level": "severe",
+  "headline": "service suspended",
+  "shows": [
+   "ice on the tracks"
+  ]
+ },
+ {
+  "name": "news that is not a problem",
+  "file": "made-up-news.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798567200,
+  "level": "minor",
+  "headline": "service notice for the line",
+  "shows": [
+   "January 11"
+  ]
+ },
+ {
+  "name": "a systemwide notice that does not name the line",
+  "file": "made-up-everything.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798567200,
+  "level": "alert",
+  "headline": "delays or changes on the line",
+  "shows": [
+   "All DCTA services are suspended"
+  ],
+  "hides": [
+   "Stay warm"
+  ]
+ },
+ {
+  "name": "buses suspended, trains running",
+  "file": "made-up-other-lines.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798567200,
+  "level": "clear",
+  "headline": "no disruptions reported"
+ },
+ {
+  "name": "cut off before it got a day back, with nothing about the line",
+  "file": "a-train-cut-off.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798594800,
+  "level": "unknown"
+ },
+ {
+  "name": "cut off, but a delay came first",
+  "file": "a-train-cut-off-later.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798594800,
+  "level": "alert",
+  "headline": "delays or changes on the line"
+ },
+ {
+  "name": "several trains, each sent twice",
+  "file": "texrail-delays.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1798065000,
+  "level": "alert",
+  "headline": "delays or changes on the line",
+  "shows": [
+   "TEXR948 is delayed 15 - 20 minutes / TEXR951",
+   "TEXR950"
+  ],
+  "hides": [
+   "TEXR912"
+  ]
+ },
+ {
+  "name": "all trains on time again",
+  "file": "texrail-on-time.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1798068600,
+  "level": "clear",
+  "headline": "no disruptions reported",
+  "shows": [
+   "back on schedule"
+  ],
+  "hides": [
+   "TEXR948"
+  ]
+ },
+ {
+  "name": "one train on time does not clear another",
+  "file": "made-up-one-train-on-time.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1798290000,
+  "level": "alert",
+  "headline": "delays or changes on the line",
+  "shows": [
+   "TEXR910"
+  ],
+  "hides": [
+   "TEXR948"
+  ]
+ },
+ {
+  "name": "a form with an empty summary",
+  "file": "texrail-no-summary.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1797688800,
+  "level": "alert",
+  "headline": "delays or changes on the line",
+  "shows": [
+   "TEXR912: Vehicle stuck near the tracks at Deen Rd"
+  ]
+ },
+ {
+  "name": "winter weather notice",
+  "file": "texrail-winter.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1769446800,
+  "level": "alert",
+  "headline": "delays or changes on the line",
+  "shows": [
+   "TEXRail to begin hourly service"
+  ]
+ },
+ {
+  "name": "holiday notice, trains on their regular schedule",
+  "file": "texrail-holiday.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1796850000,
+  "level": "clear",
+  "headline": "no disruptions reported"
+ },
+ {
+  "name": "the other agency's feed",
+  "file": "a-train-delay.xml",
+  "options": {
+   "line": "TEXRail"
+  },
+  "now": 1798594800,
+  "level": "unknown"
+ },
+ {
+  "name": "no new alerts for two months",
+  "file": "a-train-delay.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1803924000,
+  "level": "unknown"
+ },
+ {
+  "name": "a date it cannot read",
+  "file": "made-up-bad-date.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798567200,
+  "level": "unknown"
+ },
+ {
+  "name": "a feed with nothing in it",
+  "file": "empty.xml",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798567200,
+  "level": "unknown"
+ },
+ {
+  "name": "an error page",
+  "file": "error.html",
+  "options": {
+   "line": "A-train"
+  },
+  "now": 1798567200,
+  "level": "unknown"
+ }
+]

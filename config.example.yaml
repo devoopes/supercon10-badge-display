@@ -77,6 +77,12 @@ places:
       routes: [Blue, Brn, G, Org, P, Pink]
       stations: [40380]               # Optional: map IDs of your stations
 
+  # In Dallas-Fort Worth, a place's status can be a commuter line. DART's lines and the TRE aren't available.
+  #   status:
+  #     kind: dfw_rail
+  #     label: [DCTA A-train]
+  #     line: A-train                 # Or TEXRail
+
 # One entry per badge. A name can't change later: it's tied to the badge's update key.
 badges:
   kitchen:
