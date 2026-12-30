@@ -21,34 +21,28 @@ It replaces what's on the badge, and puts nothing back. To get the weather back,
    . ~/esp/esp-idf-v5.5.2/export.sh
    ```
 
-2. In this folder, get the short waveform. It comes from Hackaday's badge repo, which had no license when this was
-   written, so it isn't copied here:
-
-   ```bash
-   ./get-waveform
-   ```
-
-3. Build it:
+2. In this folder, build it:
 
    ```bash
    idf.py build
    ```
 
-4. Hold **BOOT**, press and release **RESET**, release **BOOT**. Then flash it, with your badge's port, and press
+3. Hold **BOOT**, press and release **RESET**, release **BOOT**. Then flash it, with your badge's port, and press
    **RESET**:
 
    ```bash
    (cd build && esptool.py --chip esp32s3 --port /dev/cu.usbmodem2101 --before no_reset --after no_reset write_flash @flash_args)
    ```
 
-5. Watch the results. The LED is on while a test runs:
+4. Watch the results:
 
    ```bash
    idf.py -p /dev/cu.usbmodem2101 monitor --no-reset
    ```
 
-Press **A** for the looks tests or **B** for the timing tests. Each set takes a minute or two. The bars at the top left
-of the screen say which test drew it.
+Press **A** for the looks tests or **B** for the timing tests. Each set takes about two minutes. The top left of the
+screen says which test drew it: the button's letter, then one bar for test 1, two for test 2 and so on. B ends with a
+slow refresh that clears the screen, leaving only its letter.
 
 ## The tests
 
@@ -66,14 +60,14 @@ of the screen say which test drew it.
 
 ## Results
 
-One driver B badge, on 2026-11-08, at room temperature. Yours may differ.
+One driver B badge, on 2026-12-30, at room temperature. Yours may differ.
 
 | Test | Sending the picture | Waveform | Total |
 | --- | --- | --- | --- |
-| T1 | 66 ms | 31.1 s | 33.3 s |
-| T2, from a cold start | 66 ms | 1.16 s | 3.4 s |
+| T1 | 65 ms | 31.2 s | 33.3 s |
+| T2, from a cold start | 65 ms | 1.16 s | 3.3 s |
 | T3, T4, T5 | 66 ms | 1.16 s | 1.23 s per step |
-| E1, E2: six pulls to white | | | 8.9 s |
+| E1, E2: six pulls to white | | | 9.0 s |
 | E3, E5: one pull per step | | | 1.23 s per step |
 | E4: two pulls per step | | | 2.39 s per step |
 

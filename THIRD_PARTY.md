@@ -33,9 +33,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-`panel-test/get-waveform` downloads one waveform table from Hackaday's badge repo to your computer. The table isn't
-part of this repo.
-
 ## Fonts (`firmware/main/fonts.c`, `firmware/tools/fonts/`)
 
 DejaVu Sans, and bitmaps drawn from it, under the Bitstream Vera and Arev licenses:
