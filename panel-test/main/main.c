@@ -52,6 +52,7 @@ enum { SEL_WHITE = 0, SEL_BLACK = 1, SEL_RED = 2, SEL_HOLD = 3 };
 static spi_device_handle_t s_spi;
 static uint8_t *s_bw[2];  // [LEFT-1], [RIGHT-1]
 static uint8_t *s_red[2];
+static char s_button = 'A';  // Which button started the tests
 
 static inline int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static inline void sleep_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
@@ -63,11 +64,11 @@ static inline void sleep_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 // highest), frames in phases 1 and 2, repeats, frames in phases 3 and 4, repeats, repeats of the group. A
 // frame count of 0 hangs the controller.
 enum { REST = 0x00, TO_BLACK = 0x55, TO_WHITE = 0xAA, TO_RED = 0xFF };  // The same voltage in all four phases
-enum { GROUPS = 10, SHAKE_FRAMES = 10, DRIVE_FRAMES = 23 };
+enum { GROUPS = 10, SHAKE_FRAMES = 10, DRIVE_FRAMES = 23, REPEATS = 1 };
 static uint8_t s_short[400], s_strong[400], s_no_red[400];
 
 static void set_group(uint8_t *waveform, int table, int group, uint8_t level, uint8_t frames) {
-  const uint8_t bytes[8] = {level, frames, frames, 1, frames, frames, 1, 3};
+  const uint8_t bytes[8] = {level, frames, frames, 1, frames, frames, 1, REPEATS};
   memcpy(waveform + (table * GROUPS + group) * 8, bytes, 8);
 }
 
@@ -300,13 +301,24 @@ static void fill_all(int sel) {
   }
 }
 
-// Frame, plus `n` vertical bars top-left so you can tell which test drew it.
+// The button's letter, 5 x 7 squares of 13 px.
+static void draw_button(int x, int y) {
+  static const uint8_t a[7] = {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+  static const uint8_t b[7] = {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E};
+  const uint8_t *rows = s_button == 'A' ? a : b;
+  for (int r = 0; r < 7; r++)
+    for (int c = 0; c < 5; c++)
+      if (rows[r] & (0x10 >> c)) fill_rect(x + c * 13, y + r * 13, 13, 13, SEL_BLACK);
+}
+
+// Frame, plus the button's letter and `n` vertical bars top-left, so you can tell which test drew it.
 static void draw_label(int n) {
   fill_rect(0, 0, WIDTH, 8, SEL_BLACK);
   fill_rect(0, HEIGHT - 8, WIDTH, 8, SEL_BLACK);
   fill_rect(0, 0, 8, HEIGHT, SEL_BLACK);
   fill_rect(WIDTH - 8, 0, 8, HEIGHT, SEL_BLACK);
-  for (int i = 0; i < n; i++) fill_rect(32 + i * 40, 32, 24, 96, SEL_BLACK);
+  draw_button(32, 32);
+  for (int i = 0; i < n; i++) fill_rect(128 + i * 40, 32, 24, 91, SEL_BLACK);
 }
 
 // A test card: label, fine checkerboard, a gradient of stripe widths, and a
@@ -444,6 +456,7 @@ static void e_square(const char *name, int label, const uint8_t *waveform,
 }
 
 static void run_looks(void) {
+  s_button = 'A';
   gpio_set_level(PIN_LED, 0);
   printf("\n==== Looks: E1 to E5 ====\n");
   // E1: short waveform, clean then card.         Label: 1 bar
@@ -467,6 +480,7 @@ static void run_looks(void) {
 }
 
 static void run_timing(void) {
+  s_button = 'B';
   gpio_set_level(PIN_LED, 0);
   printf("\n==== Timing: T1 to T5 ====\n");
   t_full("T1", 1, NULL, 120000);
