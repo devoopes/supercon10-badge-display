@@ -456,6 +456,15 @@ void render_dashboard(canvas_t *cv, const weather_t *w, const status_t *status, 
     info->layout->draw(cv, w, status, alerts, now, info);
 }
 
+void render_loading(canvas_t *cv, const location_t *location)
+{
+    char text[96];
+    snprintf(text, sizeof(text), "Loading %s...", location->name);
+    canvas_clear(cv);
+    canvas_text(cv, 24, 14, text, canvas_text_width(&font_b24, text) > 450 ? &font_b18 : &font_b24, INK_BLACK, ALIGN_LEFT);
+    canvas_text(cv, 24, 42, "This takes about a minute.", &font_r12, INK_BLACK, ALIGN_LEFT);
+}
+
 void render_message(canvas_t *cv, const char *title, const char *line1, const char *line2,
                     const dashboard_info_t *info)
 {

@@ -141,18 +141,21 @@ Red means "look at this". Black means normal.
 
 | Button | Does |
 | --- | --- |
-| **B** | Next location |
-| **Menu+** | Previous location |
-| **RESET** | Fetch the current location now |
+| **B** | Next location, from its saved data |
+| **Menu+** | Previous location, from its saved data |
+| **RESET** | Fetch every location now |
 | A, Menu− | Nothing (see below) |
 
-Switching takes about 1–2 minutes: the badge joins Wi-Fi, fetches the new location, then
-refreshes the panel, with the LEDs showing progress. Press once and wait; presses during
-an update are ignored.
+Every update fetches all the badge's places and saves them, so switching needs no Wi-Fi and starts
+refreshing the panel right away. "Updated" at the top right says when the data is from. If a place missed
+its last update, the badge joins Wi-Fi and fetches again first. Press once and wait; presses during an
+update are ignored.
+
+**With no Wi-Fi**, the buttons and RESET show the saved data. It survives RESET and a dead battery, but
+not a firmware update, which fetches everything again.
 
 **At midnight the badge goes back to its `start` screen.** Until then the place you chose stays, even
-through RESET and power loss. Midnight is the local time of the place on the screen. The other
-places are only fetched when you switch to them.
+through RESET and power loss. Midnight is by the badge's own `timezone`, below.
 
 ### Why A can't go back
 
@@ -166,9 +169,12 @@ Menu+.
 
 ## Updates and battery
 
-- Fetches at 12:02 am local time, on RESET, and when you switch locations. On USB power it also fetches at 6:02 am,
+- Fetches every place at 12:02 am and on RESET. On USB power it also fetches at 6:02 am,
   12:02 pm and 6:02 pm, and keeps the place that's on the screen.
   A failed fetch retries in 15 minutes, then 1 hour, then every 3 hours until the next daily update.
+- **Time zone:** these times are by the clock where the badge lives, whatever place is on its screen. Set it for each
+  badge in `config.yaml`, such as `timezone: America/Chicago`. Without it, the badge uses the zone of its `start`
+  place. Daylight saving is handled on the badge.
 - Sleeps between updates (deep sleep, about 24 hours, or 6 hours on USB).
 - **Clock:** every wake sets the time from a public NTP server (`pool.ntp.org`). The
   sleep timer runs on an on-chip oscillator that can be several percent off. The badge measures
@@ -248,18 +254,19 @@ dark.
 | 1 blue, 2nd amber | Joining Wi-Fi and setting the clock |
 | 2 blue, 3rd amber | Getting the forecast |
 | 3 blue, 4th amber | Getting the status box (Caltrans / Metro / CTA / DFW rail) and NWS alerts |
-| 4 blue, 5th amber | Panel refreshing: 35–100 s depending on the badge's panel |
+| 4 blue, 5th amber | Getting the badge's other places |
+| 5 blue, 6th amber | Panel refreshing: 35–100 s depending on the badge's panel |
 | All 8 green for 1 s, then off | Done; sleeps until 12:02 am |
 | One LED red for 3 s, then off | That step failed |
 
 A red LED, by position:
 
 - **2nd — Wi-Fi.** Check the networks in `config.yaml` and that
-  the badge is in range of 2.4 GHz. The screen says "No forecast yet"; it retries
+  the badge is in range of 2.4 GHz. The screen shows the saved data, or "No forecast yet" if there is none; it retries
   after 15 minutes, then 1 hour, then every 3 hours.
 - **3rd or 4th — data.** Wi-Fi worked but a source didn't answer. A missing status box
   shows "status unavailable" in red with the phone number.
-- **5th — screen.** The panel refresh failed. Press RESET to try again. If it keeps happening,
+- **6th — screen.** The panel refresh failed. Press RESET to try again. If it keeps happening,
   or the picture is scrambled, build with `-DPANEL_DIAGNOSTIC=1`: it tries four panel settings in turn
   and shows which one works.
 

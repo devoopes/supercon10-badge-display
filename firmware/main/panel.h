@@ -19,3 +19,9 @@ typedef struct {
     const uint8_t *shown_black;
 } panel_options_t;
 esp_err_t panel_show_with(const uint8_t *black, const uint8_t *red, const panel_options_t *options);
+
+// Quick message (driver B only): clears the left half of the top NOTE_ROWS rows and draws them from `black`, in
+// about 3 seconds. The rest of the picture stays. drive_ms is how long the ink is driven: 230 gives black, 150 dark
+// gray and 80 gray. It leaves ghosts, so follow it with a full refresh.
+#define NOTE_ROWS 64
+esp_err_t panel_note(const uint8_t *black, int drive_ms);
