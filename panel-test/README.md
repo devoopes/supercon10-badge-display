@@ -5,7 +5,7 @@ program measures that on a real badge. It's separate from the weather firmware, 
 writing your own: a menu, a clock, a game.
 
 **Short answer:** the panel's own full refresh takes 33 seconds. With a short waveform, black and white
-changes take 0.4 to 1.2 seconds, with some ghosting. Dark gray on part of the screen takes 0.1 seconds.
+changes take 0.3 to 1.2 seconds, with some ghosting. Dark gray on part of the screen takes 0.1 seconds.
 
 It's for **driver B** panels (E2969JS0B1). It checks first, and draws nothing on the other kind (driver 8,
 E2969JS084), which needs a different waveform. Both kinds were shipped, and they look the same from outside.
@@ -41,8 +41,8 @@ It replaces what's on the badge, and puts nothing back. To get the weather back,
    ```
 
 Press **A** for the looks tests or **B** for the timing tests, which take about two minutes each, or **Menu+** for the
-fastest tests, which take one. The top left of the
-screen says which test drew it: the button's letter, then one bar for test 1, two for test 2 and so on. B ends with a
+fastest tests, which take about two. The top left of the
+screen says which test drew it: the button's letter, then the test's number. B ends with a
 slow refresh that clears the screen, leaving only its letter.
 
 ## The tests
@@ -62,6 +62,7 @@ slow refresh that clears the screen, leaving only its letter.
 | F2 | Menu+ | The same, but only the square's 160 rows (of 672) are sent and scanned |
 | F3 | Menu+ | As F1, driven for 9 of 10 frames |
 | F4 | Menu+ | As F3, but only the square's rows |
+| F5, F6, F7 | Menu+ | As F4, with each frame run 2, 3 and 4 times |
 
 ## Results
 
@@ -79,14 +80,17 @@ One driver B badge, on 2026-12-30, at room temperature. Yours may differ.
 | F2 | 16 ms | 170 ms | 0.20 s per step, gray |
 | F3 | 65 ms | 292 ms | 0.37 s per step, black |
 | F4 | 16 ms | 85 ms | 0.12 s per step, gray |
+| F5 | 16 ms | 170 ms | 0.20 s per step, dark gray |
+| F6 | 16 ms | 255 ms | 0.28 s per step, black |
+| F7 | 16 ms | 340 ms | 0.37 s per step, black |
 
 What that means:
 
 - **Keep the panel on while someone is using it.** Starting it costs about 2.2 seconds.
 - **The waveform and the number of rows set the time.** Changing fewer pixels in a row isn't any faster, but scanning
   fewer rows is: a frame takes 29 ms for all 672 rows, and 8.5 ms for 160.
-- **Black needs time.** F1 and F3 drive a changing pixel for about 0.26 seconds or more, and it's black. F2 and F4
-  drive it for about 0.08 seconds, and it's gray. So F3 is the fastest that gives black.
+- **Black needs time.** A changing pixel is gray after 0.08 seconds of drive (F2, F4), dark gray after 0.15 (F5), and
+  black after 0.23 (F6). So F6 is the fastest that gives black. More drive (F7) makes it only slightly deeper.
 - **One normal short pull gives dark gray.** The stronger waveform gives solid black in the same time.
 - **Going from black to white leaves a faint ghost,** even with the stronger waveform, and ghosts add up. Pull the
   whole screen to white now and then, and do a full refresh once in a while.

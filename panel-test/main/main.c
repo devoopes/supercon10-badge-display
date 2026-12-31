@@ -21,7 +21,7 @@
 #include "freertos/task.h"
 
 
-#define MENU "==== Ready. Button A: looks (E1 to E5). Button B: timing (T1 to T5). Menu+: fastest (F1 to F4). ====\n"
+#define MENU "==== Ready. Button A: looks (E1 to E5). Button B: timing (T1 to T5). Menu+: fastest (F1 to F7). ====\n"
 static const char *TAG = "panel-test";
 
 #define PIN_SCK 21
@@ -90,10 +90,11 @@ static void make_waveform(uint8_t *waveform, int drive, uint8_t red) {
 // and the new one (bw), so the table index says what each pixel does: 0 stays white, 1 turns black, 2 turns white,
 // 3 stays black. A group is one or two frames, so a run is 10 or 20. The last frame must be REST.
 // Skipping phases this way was found by badge os (github.com/yigitabi5444/supercon26-badge-os).
-static uint8_t s_change20[400], s_change10[400];
+static uint8_t s_change20[400], s_change10[400], s_change_long[3][400];
 
-static void make_change_waveform(uint8_t *waveform, bool two, int drive) {
-  const uint8_t bytes[8] = {REST, 1, 1, 0, 1, two, 1, 1};
+// `times` repeats every frame: with fewer rows a frame is shorter, so black needs more of them.
+static void make_change_waveform(uint8_t *waveform, bool two, int drive, int times) {
+  const uint8_t bytes[8] = {REST, 1, 1, 0, 1, two, 1, times};
   for (int g = 0; g < 5 * GROUPS; g++) memcpy(waveform + g * 8, bytes, 8);
   for (int f = 0; f < drive; f++) {
     int group = two ? f / 2 : f, shift = two && f % 2 ? 0 : 2;  // The third phase, then the fourth
@@ -337,24 +338,32 @@ static void fill_all(int sel) {
 }
 
 // The button's letter, 5 x 7 squares of 13 px.
-static void draw_button(int x, int y) {
-  static const uint8_t a[7] = {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
-  static const uint8_t b[7] = {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E};
-  static const uint8_t f[7] = {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
-  const uint8_t *rows = s_button == 'A' ? a : s_button == 'B' ? b : f;
+static void draw_glyph(int x, int y, const uint8_t *rows) {
   for (int r = 0; r < 7; r++)
     for (int c = 0; c < 5; c++)
       if (rows[r] & (0x10 >> c)) fill_rect(x + c * 13, y + r * 13, 13, 13, SEL_BLACK);
 }
 
+static void draw_button(int x, int y) {
+  static const uint8_t a[7] = {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
+  static const uint8_t b[7] = {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E};
+  static const uint8_t f[7] = {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
+  draw_glyph(x, y, s_button == 'A' ? a : s_button == 'B' ? b : f);
+}
+
 // Frame, plus the button's letter and `n` vertical bars top-left, so you can tell which test drew it.
 static void draw_label(int n) {
+  static const uint8_t digits[7][7] = {
+      {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
+      {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E}, {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
+      {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}, {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
+      {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}};
   fill_rect(0, 0, WIDTH, 8, SEL_BLACK);
   fill_rect(0, HEIGHT - 8, WIDTH, 8, SEL_BLACK);
   fill_rect(0, 0, 8, HEIGHT, SEL_BLACK);
   fill_rect(WIDTH - 8, 0, 8, HEIGHT, SEL_BLACK);
   draw_button(32, 32);
-  for (int i = 0; i < n; i++) fill_rect(128 + i * 40, 32, 24, 91, SEL_BLACK);
+  if (n >= 1 && n <= 7) draw_glyph(115, 32, digits[n - 1]);
 }
 
 // A test card: label, fine checkerboard, a gradient of stripe widths, and a
@@ -532,7 +541,7 @@ static void f_square(const char *name, int label, const uint8_t *waveform, bool 
 static void run_fastest(void) {
   s_button = 'F';
   gpio_set_level(PIN_LED, 0);
-  printf("\n==== Fastest: F1 to F4 ====\n");
+  printf("\n==== Fastest: F1 to F7 ====\n");
   f_square("F1", 1, s_change20, false);
   sleep_ms(4000);
   f_square("F2", 2, s_change20, true);
@@ -540,6 +549,12 @@ static void run_fastest(void) {
   f_square("F3", 3, s_change10, false);
   sleep_ms(4000);
   f_square("F4", 4, s_change10, true);
+  sleep_ms(4000);
+  f_square("F5", 5, s_change_long[0], true);
+  sleep_ms(4000);
+  f_square("F6", 6, s_change_long[1], true);
+  sleep_ms(4000);
+  f_square("F7", 7, s_change_long[2], true);
   printf(MENU);
   gpio_set_level(PIN_LED, 1);
 }
@@ -697,8 +712,9 @@ void app_main(void) {
   make_waveform(s_short, 4, TO_RED);
   make_waveform(s_strong, 9, TO_RED);
   make_waveform(s_no_red, 4, TO_BLACK);
-  make_change_waveform(s_change20, true, 10);
-  make_change_waveform(s_change10, false, 9);
+  make_change_waveform(s_change20, true, 10, 1);
+  make_change_waveform(s_change10, false, 9, 1);
+  for (int i = 0; i < 3; i++) make_change_waveform(s_change_long[i], false, 9, i + 2);
   printf(MENU);
 
   for (;;) {
