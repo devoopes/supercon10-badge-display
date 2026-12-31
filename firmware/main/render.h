@@ -42,4 +42,6 @@ void canvas_text(canvas_t *, int x, int y, const char *, const font_t *, int ink
 void render_dashboard(canvas_t *, const weather_t *, const status_t *, const alerts_t *alerts, time_t now,
                       const dashboard_info_t *);
 // Plain message screen for when no forecast has been shown yet.
+// The quick note at the top left while the next place loads.
+void render_loading(canvas_t *, const location_t *);
 void render_message(canvas_t *, const char *title, const char *line1, const char *line2, const dashboard_info_t *);

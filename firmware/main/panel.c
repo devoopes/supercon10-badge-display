@@ -413,6 +413,108 @@ esp_err_t panel_show(const uint8_t *black, const uint8_t *red)
     return panel_show_with(black, red, &defaults);
 }
 
+static void signal_pins(void)
+{
+    sleep_ms(100);
+    pin_out(PIN_DC, 1);
+    pin_out(PIN_RST, 1);
+    pin_out(PIN_CS1, 1);
+    pin_out(PIN_CS2, 1);
+    gpio_config_t inputs = {.pin_bit_mask = (1ULL << PIN_BUSY1) | (1ULL << PIN_BUSY2), .mode = GPIO_MODE_INPUT};
+    gpio_config(&inputs);
+}
+
+static esp_err_t bus_open(bool *bus)
+{
+    spi_bus_config_t bus_config = {.mosi_io_num = PIN_MOSI, .miso_io_num = -1, .sclk_io_num = PIN_SCK,
+        .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = CHUNK};
+    esp_err_t result = spi_bus_initialize(SPI2_HOST, &bus_config, SPI_DMA_CH_AUTO);
+    if (result != ESP_OK) return result;
+    *bus = true;
+    spi_device_interface_config_t device = {.clock_speed_hz = 20 * 1000 * 1000, .mode = 0,
+        .spics_io_num = -1, .queue_size = 1};
+    return spi_bus_add_device(SPI2_HOST, &device, &spi);
+}
+
+// Test F6 in panel-test/: only NOTE_ROWS rows are scanned, so a frame takes about 4.7 ms instead of 29, and each is
+// repeated until the ink has had drive_ms. A group is one frame, and the last group rests.
+static void load_note_waveform(int drive_ms)
+{
+    static uint8_t table[400];
+    float frame_ms = 2.1f + 0.04f * NOTE_ROWS;
+    int repeats = (int)(drive_ms / (9 * frame_ms) + 0.999f);
+    const uint8_t group[8] = {0x00, 1, 1, 0, 1, 0, 1, (uint8_t)(repeats < 1 ? 1 : repeats)};
+    for (int i = 0; i < 50; i++) memcpy(table + i * 8, group, 8);
+    for (int g = 0; g < 9; g++) {
+        table[(10 + g) * 8] = 0x04;  // White to black
+        table[(20 + g) * 8] = 0x08;  // Black to white
+    }
+    send(BOTH, 0xB0, table, sizeof(table));
+}
+
+// The top rows of both halves. Where the planes are equal (all of the right half) nothing is driven.
+static void send_note(const uint8_t *now, const uint8_t *old, const uint8_t *none)
+{
+    SEND(BOTH, 0x13, 0x00, 0x3B, 0x00, 0x00, NOTE_ROWS - 1, 0x00);  // DUW: only these rows
+    SEND(BOTH, 0x90, 0x00, 0x3B, 0x00, 0xA9);                       // DRFW: always the whole panel
+    for (int h = 0; h < 2; h++) {
+        int mask = h == 0 ? LEFT : RIGHT;
+        SEND(mask, 0x12, 0x3B, 0x00, 0x14);
+        send(mask, 0x10, h == 0 ? now : none, NOTE_ROWS * ROW_BYTES);
+        SEND(mask, 0x12, 0x3B, 0x00, 0x14);
+        send(mask, 0x11, h == 0 ? old : none, NOTE_ROWS * ROW_BYTES);
+    }
+}
+
+esp_err_t panel_note(const uint8_t *black, int drive_ms)
+{
+    enum { BYTES = NOTE_ROWS * ROW_BYTES };
+    esp_err_t result = ESP_ERR_NO_MEM;
+    bool bus = false;
+    int64_t t0 = now_ms();
+    bounce = heap_caps_malloc(CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    uint8_t *text = malloc(BYTES), *all = malloc(BYTES), *none = calloc(1, BYTES);
+    if (!bounce || !text || !all || !none) goto done;
+    pin_out(PIN_POWER, 0);
+    sleep_ms(20);
+    signal_pins();
+    if (detect_panel() != PANEL_B1) {
+        result = ESP_ERR_NOT_SUPPORTED;
+        goto off;
+    }
+    is_084 = false;
+    fast = true;
+    memset(all, 0xFF, BYTES);
+    for (int y = 0; y < NOTE_ROWS; y++)
+        for (int x = 0; x < ROW_BYTES; x++) text[y * ROW_BYTES + x] = reverse(black[y * (WIDTH / 8) + x]);
+    if ((result = bus_open(&bus)) != ESP_OK) goto off;
+    panel_reset(true);
+    send_note(none, all, none);  // Everything there turns white
+    cog_initial(0x82);
+    load_note_waveform(drive_ms);
+    dcdc_soft_start();
+    int64_t clear = pull(60000), draw = -1;
+    if (clear >= 0) {
+        send_note(text, none, none);  // Then the text turns black
+        draw = pull(60000);
+    }
+    bool shutdown = dcdc_soft_shutdown();
+    ESP_LOGI(TAG, "Note: clear %lld ms, draw %lld ms, total %lld ms, shutdown %s", (long long)clear, (long long)draw,
+             (long long)(now_ms() - t0), shutdown ? "ok" : "timed out");
+    result = draw >= 0 && shutdown ? ESP_OK : ESP_ERR_TIMEOUT;
+off:
+    gpio_set_level(PIN_POWER, 1);
+done:
+    if (spi) { spi_bus_remove_device(spi); spi = NULL; }
+    if (bus) spi_bus_free(SPI2_HOST);
+    free(text);
+    free(all);
+    free(none);
+    free(bounce);
+    bounce = NULL;
+    return result;
+}
+
 esp_err_t panel_show_with(const uint8_t *black, const uint8_t *red, const panel_options_t *options)
 {
     uint8_t *halves[2][2] = {{0}};
@@ -432,13 +534,7 @@ esp_err_t panel_show_with(const uint8_t *black, const uint8_t *red, const panel_
         gpio_config_t floating = {.pin_bit_mask = 1ULL << PIN_POWER, .mode = GPIO_MODE_INPUT};
         gpio_config(&floating);
     }
-    sleep_ms(100);
-    pin_out(PIN_DC, 1);
-    pin_out(PIN_RST, 1);
-    pin_out(PIN_CS1, 1);
-    pin_out(PIN_CS2, 1);
-    gpio_config_t inputs = {.pin_bit_mask = (1ULL << PIN_BUSY1) | (1ULL << PIN_BUSY2), .mode = GPIO_MODE_INPUT};
-    gpio_config(&inputs);
+    signal_pins();
     // Split into halves, in this panel type's bit order.
     panel_type_t type = detect_panel();
     is_084 = type == PANEL_084;
@@ -460,13 +556,7 @@ esp_err_t panel_show_with(const uint8_t *black, const uint8_t *red, const panel_
                 halves[h][1][to] = lsb_first ? reverse(r) : r;
             }
 
-    spi_bus_config_t bus_config = {.mosi_io_num = PIN_MOSI, .miso_io_num = -1, .sclk_io_num = PIN_SCK,
-        .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = CHUNK};
-    if ((result = spi_bus_initialize(SPI2_HOST, &bus_config, SPI_DMA_CH_AUTO)) != ESP_OK) goto done;
-    bus = true;
-    spi_device_interface_config_t device = {.clock_speed_hz = 20 * 1000 * 1000, .mode = 0,
-        .spics_io_num = -1, .queue_size = 1};
-    if ((result = spi_bus_add_device(SPI2_HOST, &device, &spi)) != ESP_OK) goto done;
+    if ((result = bus_open(&bus)) != ESP_OK) goto done;
 
     ESP_LOGI(TAG, "power %d, booster %d: busy1=%d busy2=%d before reset", options->power, options->booster,
              gpio_get_level(PIN_BUSY1), gpio_get_level(PIN_BUSY2));

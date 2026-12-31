@@ -1,7 +1,7 @@
 // Standalone weather dashboard: the badge fetches the forecast, road or train status and NWS
 // alerts itself, draws the dashboard, refreshes the panel and deep-sleeps until the next local
-// midnight. A badge can show several locations; the B / Menu+ buttons flip between them
-// using the data fetched at midnight, without Wi-Fi.
+// midnight. A badge can show several locations. Every update fetches them all, so the B / Menu+
+// buttons flip between them without Wi-Fi.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +31,8 @@
 #include "panel.h"
 #include "badge_config.h"  // Written by badge-config: this badge's places and Wi-Fi.
 #include "battery_log.h"
+#include "schedule.h"
+#include "store.h"
 #include "update.h"
 #include "render.h"
 #include "extra.h"
@@ -40,15 +42,18 @@
 #define MIDNIGHT_DELAY_SECONDS 120
 #define RETRY_SECONDS 900
 #define RESPONSE_LIMIT 262144  // Some status pages are long, and so is NWS alert text during big storms.
-#define MAGIC 0x57454154u
+#define OTHERS_LIMIT_SECONDS 150  // Awake this long, start no more places: the rest keep their older data.
+#define MAGIC 0x57454155u  // Change this when `saved` changes.
 static const char *TAG = "weather";
 static RTC_DATA_ATTR struct {
     uint32_t magic;
     uint32_t boots;
-    int utc_offset;      // From the last forecast, for finding local midnight.
+    int utc_offset;      // Where the badge lives. Only used if config.yaml has no timezone for it.
     bool shown;          // A dashboard or message has been drawn since power-up.
     time_t due;          // When the next daily update should happen; 0 while retrying a failed one.
-    int screen;          // Which location is on the panel.
+    time_t wake_at;      // When the next timer wake is planned, by the badge's own clock.
+    int screen;          // Which location is chosen.
+    int drawn;           // Which location is on the panel; -1 if none.
     long day;            // The local date of the last wake, in days since 1970; 0 if not known.
     int retries;         // Failed fetches in a row, for backing off.
     // The sleep timer runs off an on-chip RC oscillator that can be several percent off
@@ -60,23 +65,21 @@ static RTC_DATA_ATTR struct {
 } saved;
 static bool clock_synced;
 
-// The screen the badge is on: the only one fetched, when B selects it. At midnight that's the start screen.
-// Kept in RTC memory through deep sleep; the choice itself is also saved in NVS so it
-// survives RESET and power loss.
-#define MAX_SCREENS 4
+// Every update fetches all the badge's places and saves them in flash (store.h), so a button can show
+// another place at once, with no Wi-Fi. The chosen place is saved in NVS.
+#define MAX_SCREENS STORE_SLOTS
 typedef struct {
     bool valid;
+    time_t fetched;
     weather_t weather;
     status_t status;
     alerts_t alerts[1 + WEATHER_REGIONS];
 } screen_data_t;
-static RTC_DATA_ATTR struct {
-    time_t fetched;
-    screen_data_t screen;
-} cache;
+_Static_assert(sizeof(screen_data_t) <= STORE_SLOT_BYTES, "A place's data must fit in its slot");
 static const location_t *const sites[] = BADGE_PLACES;
 #define SCREENS ((int)(sizeof(sites) / sizeof(sites[0])))
 _Static_assert(SCREENS >= 1 && SCREENS <= MAX_SCREENS, "BADGE_PLACES: 1 to MAX_SCREENS locations");
+static screen_data_t *screens;  // One for each place, in PSRAM.
 static EventGroupHandle_t wifi_events;
 static bool wifi_initialized, wifi_started;
 static unsigned reconnects;
@@ -352,7 +355,7 @@ done:
 // ---- Status LEDs --------------------------------------------------------------
 // The eight WS2812s show progress after RESET or power-up: finished steps blue, the
 // current step amber, a failed step red. Nightly timer wakes stay dark.
-enum { STEP_START, STEP_WIFI, STEP_FORECAST, STEP_ROAD, STEP_SCREEN };
+enum { STEP_START, STEP_WIFI, STEP_FORECAST, STEP_ROAD, STEP_OTHERS, STEP_SCREEN };
 #define LED_COUNT 8
 #define LED_LEVEL 8  // Of 255: plenty indoors, and very little current.
 static rmt_channel_handle_t led_channel;
@@ -510,13 +513,11 @@ static void sleep_now(unsigned seconds)
     esp_deep_sleep_start();
 }
 
-// Seconds from now until the next daily update: just after local midnight, and on USB also
-// just after 6 am, noon and 6 pm.
-static unsigned until_update(time_t now, int utc_offset, bool usb)
+// Seconds from now until the next daily update: just after midnight where the badge lives (schedule.h),
+// and on USB also just after 6 am, noon and 6 pm.
+static unsigned until_update(time_t now, bool usb)
 {
-    long period = usb ? 6 * 3600 : 86400, into = (long)((now + utc_offset) % period);
-    if (into < 0) into += period;
-    return (unsigned)(period - into + MIDNIGHT_DELAY_SECONDS);
+    return schedule_next(now, saved.utc_offset, usb) + MIDNIGHT_DELAY_SECONDS;
 }
 
 // The panel's full refresh holds its rails up for ~30 s and dips VDD far enough to
@@ -654,11 +655,12 @@ static void panel_diagnostic(const dashboard_info_t *info)
 }
 #endif
 
-// Fetches forecast, status box and NWS alerts for one location into its cache slot.
-static esp_err_t fetch_location(int index, char *response, time_t now, int *failed_step)
+// Fetches the forecast, status box and NWS alerts for one location. The LEDs follow along only for the
+// place that's about to be drawn (main).
+static esp_err_t fetch_location(int index, screen_data_t *data, char *response, time_t now, bool main, int *failed_step)
 {
     const location_t *loc = sites[index];
-    screen_data_t *data = &cache.screen;
+    if (main) leds_step(STEP_FORECAST, false);
     size_t used = 0;
     char url[768];
     snprintf(url, sizeof(url), "https://api.open-meteo.com" WEATHER_PATH_FORMAT, loc->latitudes, loc->longitudes,
@@ -688,7 +690,7 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
     }
 
     // The status box is independent: a failure shows as "status unavailable" in red.
-    leds_step(STEP_ROAD, false);
+    if (main) leds_step(STEP_ROAD, false);
     esp_err_t status_result = https_get(loc->status_url, response, RESPONSE_LIMIT, &used, loc->source->newest_first);
     source_read(loc->source, status_result == ESP_OK ? response : NULL, loc->options, now, &data->status);
     ESP_LOGI(TAG, "%s status: %s, %u bytes, level %d (%s)", loc->name, esp_err_to_name(status_result), (unsigned)used,
@@ -709,12 +711,37 @@ static esp_err_t fetch_location(int index, char *response, time_t now, int *fail
     return data->valid ? ESP_OK : (result == ESP_OK ? ESP_ERR_INVALID_RESPONSE : result);
 }
 
-// Draws one screen from the cache. Returns false if that screen has no data.
+// Fetches one place and saves it. After a failure its older data stays.
+static esp_err_t update_place(int index, char *response, time_t now, bool main, int *failed_step)
+{
+    screen_data_t *data = heap_caps_calloc(1, sizeof(*data), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!data) return ESP_ERR_NO_MEM;
+    esp_err_t result = fetch_location(index, data, response, now, main, failed_step);
+    if (result == ESP_OK) {
+        data->fetched = now;
+        screens[index] = *data;
+        bool kept = store_save(index, data, sizeof(*data));
+        ESP_LOGI(TAG, "%s: %s", sites[index]->name, kept ? "saved" : "not saved");
+    }
+    free(data);
+    return result;
+}
+
+// Whether a place's data is from before the last scheduled update, or a new day has begun there since.
+static bool is_old(const screen_data_t *data, time_t now)
+{
+    int offset = data->weather.utc_offset;
+    return now >= data->fetched + (time_t)until_update(data->fetched, on_usb)
+        || (now + offset) / 86400 != (data->fetched + offset) / 86400;
+}
+
+// Draws one screen from its data. Returns false if there is none.
 static bool draw_screen(canvas_t *cv, int index, int supply_mv)
 {
-    if (!cache.screen.valid) return false;
+    const screen_data_t *data = &screens[index];
+    if (!data->valid) return false;
     dashboard_info_t info = {sites[index], supply_mv, index + 1, SCREENS, &BADGE_LAYOUT};
-    render_dashboard(cv, &cache.screen.weather, &cache.screen.status, cache.screen.alerts, cache.fetched, &info);
+    render_dashboard(cv, &data->weather, &data->status, data->alerts, data->fetched, &info);
     return true;
 }
 
@@ -727,8 +754,9 @@ void app_main(void)
         memset(&saved, 0, sizeof(saved));
         saved.magic = MAGIC;
         saved.utc_offset = -8 * 3600;
+        saved.drawn = -1;
     }
-    if (!woke) memset(&cache, 0, sizeof(cache));
+    schedule_init(BADGE_TIMEZONE);
     saved.screen = load_screen();
     saved.boots++;
     release_holds();
@@ -756,19 +784,54 @@ void app_main(void)
     panel_diagnostic(&diagnostic_info);
 #endif
 
-    // Button: switch to the next screen from the midnight data. No Wi-Fi, no fetch.
+    on_usb = supply_mv > 4350;
+    screens = heap_caps_calloc(SCREENS, sizeof(screen_data_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!screens) {
+        ESP_LOGE(TAG, "Out of memory");
+        sleep_now(RETRY_SECONDS);
+    }
+    for (int i = 0; i < SCREENS; i++)
+        if (!store_load(i, &screens[i], sizeof(screens[i]))) memset(&screens[i], 0, sizeof(screens[i]));
+
     // Button: B (GPIO16) goes to the next location, Menu+ (GPIO15) to the previous one,
-    // and it's fetched now. It stays until midnight, when the badge goes back to its
-    // start screen. The others aren't fetched until chosen. (A and Menu- are on GPIO39/40, which can't wake
+    // drawn from its saved data without Wi-Fi. It stays until midnight, when the badge goes back to its
+    // start screen. (A and Menu- are on GPIO39/40, which can't wake
     // the chip from deep sleep.)
     if (cause == ESP_SLEEP_WAKEUP_EXT1) {
         uint64_t pins = esp_sleep_get_ext1_wakeup_status();
         bool back = (pins & (1ULL << GPIO_NUM_15)) && !(pins & (1ULL << GPIO_NUM_16));
         saved.screen = (saved.screen + (back ? SCREENS - 1 : 1)) % SCREENS;
         store_screen(saved.screen);
-        memset(&cache, 0, sizeof(cache));
-        saved.shown = false;  // If the fetch fails, say so rather than leave the old location up.
         ESP_LOGI(TAG, "Button: switching to %s", sites[saved.screen]->name);
+        // Data that missed an update is fetched again first, unless the last try failed too: then there's
+        // probably no Wi-Fi here, and the next try stays when it was.
+        const screen_data_t *data = &screens[saved.screen];
+        time_t now = time(NULL);
+        if (data->valid && (saved.retries || !is_old(data, now))) {
+            if (now > 1767225600) battery_log_add(now, supply_mv, 'B');
+            leds_step(STEP_SCREEN, false);
+            draw_screen(&cv, saved.screen, supply_mv);
+            bool shown = show(&cv);
+            if (shown) {
+                saved.shown = true;
+                saved.drawn = saved.screen;
+            }
+            now = time(NULL);
+            unsigned next = until_update(now, on_usb);
+            if (saved.retries) next = saved.wake_at > now + 60 ? (unsigned)(saved.wake_at - now) : 60;
+            else saved.due = now + next;
+            saved.wake_at = now + next;
+            leds_finish(shown ? -1 : STEP_SCREEN);
+            sleep_now(next);
+        }
+        if (FAST_DRIVE_MS) {
+            render_loading(&cv, sites[saved.screen]);
+            brownout_hold_off();
+            esp_err_t note = panel_note(cv.black, FAST_DRIVE_MS);
+            vTaskDelay(pdMS_TO_TICKS(200));
+            brownout_restore();
+            ESP_LOGI(TAG, "Loading note: %s", esp_err_to_name(note));
+        }
     }
 
     int failed_step = -1;
@@ -781,22 +844,21 @@ void app_main(void)
     // before any sync there's no date to log against.
     if (now > 1767225600 && !restarted)
         battery_log_add(now, supply_mv, cause == ESP_SLEEP_WAKEUP_TIMER ? 'T' : cause == ESP_SLEEP_WAKEUP_EXT1 ? 'B' : 'R');
-    on_usb = supply_mv > 4350;
     if (on_usb) battery_log_print();  // On USB, so someone may be listening (./battery).
     // The RTC can run fast in deep sleep. A wake that lands before the update is due is early, so go back to
     // sleep without fetching.
     if (result == ESP_OK && cause == ESP_SLEEP_WAKEUP_TIMER && now < saved.due - MIDNIGHT_DELAY_SECONDS && !TEST_SLEEP_SECONDS) {
         ESP_LOGI(TAG, "Woke early; sleeping until the update is due");
+        saved.wake_at = saved.due;
         sleep_now((unsigned)(saved.due - now));
     }
 
     // Each new day starts on the badge's own screen. A retry on the same day keeps the one that was chosen.
     if (now > 1767225600) {
-        long today = (long)((now + saved.utc_offset) / 86400);
+        long today = (long)((now + schedule_offset(now, saved.utc_offset)) / 86400);
         if (cause == ESP_SLEEP_WAKEUP_TIMER && saved.day && today != saved.day && saved.screen != DEFAULT_SCREEN - 1) {
             saved.screen = DEFAULT_SCREEN - 1;
             store_screen(saved.screen);
-            memset(&cache, 0, sizeof(cache));
             ESP_LOGI(TAG, "New day: back to %s", sites[saved.screen]->name);
         }
         saved.day = today;
@@ -808,9 +870,18 @@ void app_main(void)
         sleep_now(RETRY_SECONDS);
     }
     if (result == ESP_OK) {
-        leds_step(STEP_FORECAST, false);
-        result = fetch_location(saved.screen, response, now, &failed_step);
-        cache.fetched = now;
+        result = update_place(saved.screen, response, now, true, &failed_step);
+        // Then the others, for the buttons. One that fails is fetched again when it's chosen.
+        if (result == ESP_OK && SCREENS > 1) leds_step(STEP_OTHERS, false);
+        for (int i = 1; i < SCREENS && result == ESP_OK; i++) {
+            int place = (saved.screen + i) % SCREENS, ignored = -1;
+            if (esp_timer_get_time() > OTHERS_LIMIT_SECONDS * 1000000LL) {
+                ESP_LOGW(TAG, "%s: no time left; keeping its older data", sites[place]->name);
+                continue;
+            }
+            update_place(place, response, now, false, &ignored);
+        }
+        ESP_LOGI(TAG, "Fetched all places; awake %lld ms", (long long)(esp_timer_get_time() / 1000));
     }
     // Before drawing, so a night with an update still refreshes the panel only once. After a
     // failed trial, check in but leave the next attempt to the next wake.
@@ -822,14 +893,17 @@ void app_main(void)
     // After a failure, retry in 15 min, then 1 h, then every 3 h, never past the next daily update.
     static const unsigned backoff[] = {RETRY_SECONDS, 3600, 3 * 3600};
     unsigned next = backoff[saved.retries < 2 ? saved.retries : 2];
-    if (next > until_update(now, saved.utc_offset, on_usb)) next = until_update(now, saved.utc_offset, on_usb);
+    if (next > until_update(now, on_usb)) next = until_update(now, on_usb);
     saved.retries++;
     saved.due = 0;
     if (result == ESP_OK && draw_screen(&cv, saved.screen, supply_mv)) {
-        saved.utc_offset = cache.screen.weather.utc_offset;
+        // With no timezone in config.yaml, the badge lives where its start screen is.
+        const screen_data_t *home = &screens[DEFAULT_SCREEN - 1];
+        saved.utc_offset = (home->valid ? home : &screens[saved.screen])->weather.utc_offset;
         leds_step(STEP_SCREEN, false);
         if (show(&cv)) {
             saved.shown = true;
+            saved.drawn = saved.screen;
             // Reaching the relay is part of the trial: a version that can't would be the last
             // one this badge ever got without a cable.
 #ifndef FAIL_TRIAL
@@ -838,10 +912,17 @@ void app_main(void)
             (void)relay_reached;
 #endif
         } else if (failed_step < 0) failed_step = STEP_SCREEN;
-        next = until_update(now, saved.utc_offset, on_usb);
+        next = until_update(now, on_usb);
         saved.due = now + next;
         saved.retries = 0;
-    } else if (!saved.shown) {
+    } else if (saved.drawn != saved.screen && draw_screen(&cv, saved.screen, supply_mv)) {
+        // No update, but there's saved data for this place. The screen says when it's from.
+        ESP_LOGW(TAG, "Update failed: %s; showing the saved data", esp_err_to_name(result));
+        if (show(&cv)) {
+            saved.shown = true;
+            saved.drawn = saved.screen;
+        }
+    } else if (!saved.shown || saved.drawn != saved.screen) {
         // Nothing on the panel yet from this power-up: say why, rather than show stale art.
         char reason[128] = "Connected, but could not get the forecast from Open-Meteo.";
         if (result == ESP_ERR_WIFI_NOT_CONNECT) {
@@ -853,10 +934,14 @@ void app_main(void)
         dashboard_info_t info = {sites[saved.screen], supply_mv, saved.screen + 1, SCREENS, &BADGE_LAYOUT};
         render_message(&cv, "No forecast yet", reason, "Retrying in 15 min, then less often. RESET retries now.", &info);
         leds_step(STEP_SCREEN, false);
-        if (show(&cv)) saved.shown = true;
+        if (show(&cv)) {
+            saved.shown = true;
+            saved.drawn = saved.screen;
+        }
     } else {
         ESP_LOGW(TAG, "Update failed: %s; keeping the current screen", esp_err_to_name(result));
     }
     leds_finish(failed_step);
+    saved.wake_at = time(NULL) + next;
     sleep_now(TEST_SLEEP_SECONDS ? TEST_SLEEP_SECONDS : next);
 }

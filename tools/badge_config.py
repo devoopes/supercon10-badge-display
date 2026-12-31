@@ -4,7 +4,7 @@ config.yaml is private (Wi-Fi passwords, homes), so it lives outside this repo, 
 badge-private/ next to it. Set BADGE_CONFIG to use another file. config.example.yaml shows
 every setting. Used by ./badge-config, ./push-update, ./screen and the firmware build.
 """
-import json, os, re, subprocess, sys
+import importlib.resources, json, os, re, subprocess, sys, zoneinfo
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,11 +24,30 @@ EXTRAS = {"moon": ("Moon: calculated on the badge", {}),
           "tides": ("Tides: NOAA", {"station": r"[0-9A-Z]{7}", "name": r"[ -~]{1,30}"}),
           "lake": ("Lake: Open-Meteo, NOAA GLERL", {"latitude": r"4\d(\.\d+)?", "longitude": r"-[789]\d(\.\d+)?", "name": r"[ -~]{1,30}"})}
 LOW_MODEL = ("base", "low", "cloud", "wind", "dew", "up_to")  # In the order of low_model_t in weather.h.
+# How long the ink is driven for the quick "Loading" note, in ms. The names are the tests in panel-test/.
+FAST = {"off": 0, "f4": 80, "f5": 150, "f6": 230}
 NAME = re.compile(r"[a-z0-9-]{1,31}")
 
 
 class ConfigError(Exception):
     pass
+
+
+def posix_zone(name, where):
+    """The badge's form of a time zone such as America/Chicago: the last line of its time zone file."""
+    need(re.fullmatch(r"[A-Za-z]+(/[A-Za-z0-9_+-]+)*", str(name)), where, f"timezone {name!r} should look like America/Chicago")
+    data = None
+    for folder in zoneinfo.TZPATH:
+        if (file := Path(folder) / name).is_file():
+            data = file.read_bytes()
+            break
+    if data is None:  # Windows has no time zone files of its own.
+        try:
+            data = (importlib.resources.files("tzdata") / "zoneinfo" / name).read_bytes()
+        except (ImportError, OSError):
+            raise ConfigError(f"{where}: no time zone called {name!r}. (On Windows, first run: python -m pip install tzdata)")
+    need(data.startswith(b"TZif"), where, f"{name!r} isn't a time zone")
+    return data.rstrip(b"\n").rsplit(b"\n", 1)[1].decode()
 
 
 def from_keychain(network):
@@ -233,17 +252,22 @@ def check(data):
     for name, item in data["badges"].items():
         where = f"badges, {name}"
         need(re.fullmatch(r"[a-z0-9-]{1,15}", str(name)), where, "names are up to 15 lowercase letters, digits and dashes")
-        fields(item, where, ["screens", "wifi"], ["start", "layout", "relay", "relay_address", "test_sleep_seconds"])
+        fields(item, where, ["screens", "wifi"], ["start", "layout", "relay", "relay_address", "test_sleep_seconds", "fast", "timezone"])
         screens = names(item["screens"], f"{where}, screens", places, "place")
         need(len(screens) <= MAX_SCREENS, where, f"a badge can have up to {MAX_SCREENS} screens")
         start = item.get("start", screens[0])
         need(start in screens, where, f"start is {start!r}, which isn't one of its screens")
         layout = item.get("layout", "classic")
         need(layout in LAYOUTS, where, f"no layout called {layout!r}; the choices are {', '.join(LAYOUTS)}")
+        fast = item.get("fast") or "off"  # YAML reads a bare off as false.
+        need(fast in FAST, where, f"no fast setting called {fast!r}; the choices are {', '.join(FAST)}")
+        zone = item.get("timezone", "")
+        posix = posix_zone(zone, where) if zone else ""
         address = str(item.get("relay_address", ""))
         need(re.fullmatch(r"[0-9.]*(:\d+)?", address) and len(address) < 32, where, "relay_address should look like 192.0.2.1:3139")
         badges[name] = {"screens": screens, "start": start, "layout": layout, "wifi": names(item["wifi"], f"{where}, wifi", wifi, "network"),
-                        "relay": item.get("relay"), "relay_address": address,
+                        "relay": item.get("relay"), "relay_address": address, "fast": fast,
+                        "timezone": zone, "posix_zone": posix,
                         "test_sleep_seconds": number(item.get("test_sleep_seconds", 0), where, 0, 86400)}
     for name, item in (data.get("relays") or {}).items():
         fields(item, f"relays, {name}", ["places"])
@@ -347,7 +371,9 @@ def write_badge(config, name, folder):
           f"#define BADGE_PLACES {{{', '.join('&' + symbol(s) for s in badge['screens'])}}}\n"
           f"#define DEFAULT_SCREEN {badge['screens'].index(badge['start']) + 1}\n"
           f"#define WIFI_NETWORKS {{{networks}}}\n#define NTP_SERVER {c(config['ntp_server'])}\n"
-          f"#define TEST_SLEEP_SECONDS {badge['test_sleep_seconds']}\n")
+          f"#define TEST_SLEEP_SECONDS {badge['test_sleep_seconds']}\n"
+          f"#define BADGE_TIMEZONE {c(badge['posix_zone'])}  // {badge['timezone'] or 'the start place'}\n"
+          f"#define FAST_DRIVE_MS {FAST[badge['fast']]}  // {badge['fast']}\n")
 
 
 def write_preview(config, folder):
@@ -380,7 +406,7 @@ def web_places(config, relay=None):
 
 def summary(config, badge):
     b = config["badges"][badge]
-    lines = [f"{badge}: Wi-Fi {', '.join(b['wifi'])}; relay {b['relay'] or 'none'}; {b['layout']} layout"]
+    lines = [f"{badge}: Wi-Fi {', '.join(b['wifi'])}; relay {b['relay'] or 'none'}; {b['layout']} layout; fast {b['fast']}; time zone {b['timezone'] or 'of its start place'}"]
     for i, name in enumerate(b["screens"], 1):
         p, s = config["places"][name], config["places"][name]["status"]
         options = "; ".join(f"{k} {', '.join(v) if isinstance(v, list) else v}" for k, v in s["options"].items() if k != "landmarks")
