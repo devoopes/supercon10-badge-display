@@ -370,8 +370,9 @@ It has your places but no passwords. Copy it to the server's `config/` folder, t
 docker compose up -d --build --force-recreate
 ```
 
-Open `http://<server>:3139`. Anyone on that network can see it. It fetches new data every 30 minutes
-and keeps the last good copy, with its time, if a source fails. If the page breaks, or
+Open `http://<server>:3139`. Anyone on that network can see it. It fetches new data when
+someone opens the page, at most every 10 minutes, and keeps the last good copy, with its time, if a
+source fails. If the page breaks, or
 `places.json` is missing, badge updates carry on without it.
 
 ### Add a badge
