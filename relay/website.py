@@ -1,19 +1,19 @@
 """Home weather page: what the badges show, for all three places at once, plus the moon.
 
 Optional: relay.py starts this only when WEBSITE=on. Python standard library only.
-A background thread fetches every source each 30 minutes and keeps the last good copy, so a
-source that fails shows older data with its time. Nothing here touches badge updates.
+It fetches only when someone opens the page, and keeps the last good copy, so a source that
+fails shows older data with its time. Nothing here touches badge updates.
 
 The places come from /config/places.json, which badge-config writes from config.yaml. The road and
 train rules are in sources/, one module each. The moon and meteor math mirrors the badge's C code
 in firmware/main; change both together. Tides, lakes and adjusted lows are in extras.py.
 """
-import json, math, os, threading, time, traceback, urllib.parse, urllib.request
+import json, math, os, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import extras, sources
 
-REFRESH, RETRY = 30 * 60, 5 * 60
+NEW = 10 * 60  # Opening the page again within this many seconds fetches nothing.
 LIMIT = 8 * 1024 * 1024
 AGENT = "BillboardWeather/1.0 (personal weather page)"
 PAGE = Path(__file__).with_name("page.html").read_bytes()
@@ -183,39 +183,53 @@ def read_status(status):
     return source.parse(get(source.url(status["options"])), status["options"], time.time())
 
 
-def refresh():
-    """Fetches everything; returns False if anything failed. Failures keep the last good copy."""
-    complete = True
-    for number, place in enumerate(PLACES):
-        jobs = {"weather": lambda: weather(get(weather_url(place)), place["regions"], place.get("low_model")),
-                "status": lambda: read_status(place["status"])}
-        if place["alert_points"]:
-            jobs["alerts"] = lambda: [nws(get("https://api.weather.gov/alerts/active?point=" + p))
-                                      for p in place["alert_points"]]
-        extra = place.get("extra") or {}
-        if extra.get("kind") in extras.KINDS:
-            jobs["extra"] = lambda: extras.KINDS[extra["kind"]](get, extra, time.time())
-        for what, job in jobs.items():
-            try:
-                kept[number, what] = {"at": int(time.time()), "data": job()}
-            except Exception as error:
-                complete = False
-                print(f"website: {place['name']} {what}: {type(error).__name__}: {error}", flush=True)
-    return complete
-
-
-def run():
-    while True:
+def refresh_place(number, place):
+    """Failures keep the last good copy."""
+    jobs = {"weather": lambda: weather(get(weather_url(place)), place["regions"], place.get("low_model")),
+            "status": lambda: read_status(place["status"])}
+    if place["alert_points"]:
+        jobs["alerts"] = lambda: [nws(get("https://api.weather.gov/alerts/active?point=" + p))
+                                  for p in place["alert_points"]]
+    extra = place.get("extra") or {}
+    if extra.get("kind") in extras.KINDS:
+        jobs["extra"] = lambda: extras.KINDS[extra["kind"]](get, extra, time.time())
+    for what, job in jobs.items():
         try:
-            complete = refresh()
-        except Exception:
-            traceback.print_exc()
-            complete = False
-        time.sleep(REFRESH if complete else RETRY)
+            kept[number, what] = {"at": int(time.time()), "data": job()}
+        except Exception as error:
+            print(f"website: {place['name']} {what}: {type(error).__name__}: {error}", flush=True)
+
+
+def refresh():
+    """All the places at once, in the background. The page asks again until it's done."""
+    try:
+        threads = [threading.Thread(target=refresh_place, args=item, daemon=True) for item in enumerate(PLACES)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        fetching.release()
+
+
+fetching, tried = threading.Lock(), 0
+
+
+def update():
+    """Starts a fetch if the last one is old. True while one is running."""
+    global tried
+    if time.time() - tried >= NEW and fetching.acquire(blocking=False):
+        tried = time.time()
+        try:
+            threading.Thread(target=refresh, daemon=True).start()
+        except RuntimeError:  # No more threads: the next visit tries again.
+            tried = 0
+            fetching.release()
+    return fetching.locked()
 
 
 def snapshot():
-    now = time.time()
+    updating, now = update(), time.time()
     home = kept.get((0, "weather"))
     places = [{**{k: place[k] for k in ("name", "detail", "heat", "gust")},
                "status_label": place["status"]["label"], "phone": place["status"]["phone"],
@@ -224,7 +238,7 @@ def snapshot():
                **{what: kept.get((number, what)) for what in ("weather", "status", "alerts", "extra")}}
               for number, place in enumerate(PLACES)]
     offset = home["data"]["offset"] if home else -28800
-    return {"now": int(now), "offset": offset, "zone": ZONES.get(offset, ""), "places": places,
+    return {"now": int(now), "updating": updating, "offset": offset, "zone": ZONES.get(offset, ""), "places": places,
             "moon": moon(now), "meteors": meteors(now, offset)}
 
 
@@ -236,4 +250,3 @@ def start():
         raise ValueError(f"{PLACES_FILE.name} has no places")
     for place in PLACES:
         sources.load(place["status"]["kind"])
-    threading.Thread(target=run, daemon=True).start()
